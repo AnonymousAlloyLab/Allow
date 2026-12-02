@@ -22,6 +22,8 @@ import org.springframework.stereotype.Service;
 /** Private bounded AI authority, draft-only publication and existing validator integration. */
 @Service
 final class AiService {
+    private static final java.util.concurrent.Semaphore GLOBAL = new java.util.concurrent.Semaphore(1);
+    private final Runnable authority;
     private final AiConfiguration configuration;
     private final DocumentQueries queries;
     private final DocumentRuntime runtime;
@@ -38,17 +40,43 @@ final class AiService {
      * @param queries private scoped document service
      * @param runtime installed policy and build ownership
      */
+    @org.springframework.beans.factory.annotation.Autowired
     AiService(AiConfiguration configuration, DocumentQueries queries, DocumentRuntime runtime) {
+        this(configuration, queries, runtime, AiService::privateAuthority);
+    }
+
+    /** Leaves installation authority to the existing private bearer filter. */
+    private static void privateAuthority() {}
+
+    /** Binds a temporary coordinator to its live workspace entitlement.
+     * @param configuration trusted provider settings
+     * @param queries immutable scoped queries
+     * @param runtime installation runtime
+     * @param authority current entitlement check
+     */
+    private AiService(AiConfiguration configuration, DocumentQueries queries, DocumentRuntime runtime, Runnable authority) {
+        this.authority = authority;
         this.configuration = configuration;
         this.queries = queries;
         this.runtime = runtime;
         deadlines.setRemoveOnCancelPolicy(true);
     }
 
+    /** Checks installation enablement before grant consumption. */
+    void requireEnabled() { configuration.requireEnabled(); }
+
     /** Returns nonsecret authenticated private configuration.
      * @return closed config value
      */
-    ObjectNode config() { return configuration.view(); }
+    ObjectNode config() { authority.run(); return configuration.view(); }
+
+    /** Creates independent retained state over an already authenticated workspace.
+     * @param workspace authenticated owner
+     * @return independent coordinator
+     */
+    AiService scoped(PublicWorkspace workspace) {
+        return new AiService(configuration, workspace.queries(), runtime, workspace::requireAi);
+    }
 
     /** Admits one bounded job or returns the retained original exact-byte retry.
      * @param bytes original bounded strict create bytes
@@ -56,6 +84,7 @@ final class AiService {
      * @throws AiFailure denied or malformed boundary state
      */
     synchronized ObjectNode create(byte[] bytes) {
+        authority.run();
         configuration.requireEnabled();
         AiRequest request = new AiRequest(bytes);
         prune();
@@ -69,6 +98,7 @@ final class AiService {
             throw new AiFailure("BUSY");
         }
         AiJob job = new AiJob(request, incarnation + ":" + configuration.binding() + ":" + runtime.policy());
+        if (!GLOBAL.tryAcquire()) throw new AiFailure("BUSY");
         jobs.put(job.id(), job);
         active = job;
         executor.execute(this::drive);
@@ -99,6 +129,7 @@ final class AiService {
      * @throws AiFailure denied or malformed boundary state
      */
     private synchronized AiJob owned(String id) {
+        authority.run();
         configuration.requireEnabled();
         AiJob job = jobs.get(id);
         if (job == null) throw new AiFailure("NOT_FOUND");
@@ -170,7 +201,7 @@ final class AiService {
             return job.issueReceipt();
         } finally {
             job.endApproval();
-            synchronized (this) { cleanupSafe &= queries.cleanupSafe(); active = null; }
+            synchronized (this) { cleanupSafe &= queries.cleanupSafe(); active = null; if (cleanupSafe) GLOBAL.release(); }
         }
     }
 
@@ -180,7 +211,8 @@ final class AiService {
      */
     private synchronized void reserveApproval(AiJob job) {
         if (closed || active != null || !cleanupSafe) throw new AiFailure("BUSY");
-        job.beginApproval();
+        if (!GLOBAL.tryAcquire()) throw new AiFailure("BUSY");
+        try { job.beginApproval(); } catch (RuntimeException failure) { GLOBAL.release(); throw failure; }
         active = job;
     }
 
@@ -204,6 +236,8 @@ final class AiService {
      * @throws AiFailure denied or malformed boundary state
      */
     void current(AiJob job) throws IOException, InterruptedException {
+        authority.run();
+        configuration.requireEnabled();
         job.remaining();
         runtime.requireReady();
         JsonNode head = queries.aiHead(job.request().text("documentId"));
@@ -362,7 +396,7 @@ final class AiService {
         catch (java.util.concurrent.RejectedExecutionException busy) { job.fail("BUSY"); }
         catch (IOException | InterruptedException | RuntimeException unavailable) { job.fail("UNAVAILABLE"); }
         finally {
-            synchronized (this) { cleanupSafe &= queries.cleanupSafe(); active = null; }
+            synchronized (this) { cleanupSafe &= queries.cleanupSafe(); active = null; if (cleanupSafe) GLOBAL.release(); }
             job.drained();
             Thread.interrupted();
         }

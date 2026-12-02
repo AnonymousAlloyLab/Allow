@@ -111,7 +111,7 @@ def main():
         initialize(config=config)
     if args.provision_ai:
         if config.get('ai_mode', 'OFF') == 'OFF':
-            raise ValueError('AI provisioning requires explicit private opt-in')
+            raise ValueError('To provision AI, set ai_mode to FIXTURE or REMOTE_ASSISTED in the instance configuration')
         with trust.exclusive(ROOT):
             trust.verify_generated(ROOT)
             runtime = trust.load_source('services/ai/runtime.py', ROOT)

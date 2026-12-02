@@ -17,12 +17,54 @@ import org.springframework.web.bind.annotation.RestController;
 final class AiController {
     private final AiService service;
     private final AccessMode access;
+    private final AiGrants grants;
 
     /** Stores installation-owned authority; anonymous sessions cannot dispatch here.
      * @param service bounded private coordinator
      * @param access closed profile gate
+     * @param grants pending app grants
      */
-    AiController(AiService service, AccessMode access) { this.service = service; this.access = access; }
+    @org.springframework.beans.factory.annotation.Autowired
+    AiController(AiService service, AccessMode access, AiGrants grants) {
+        this.service = service; this.access = access; this.grants = grants;
+    }
+
+    /** Preserves private controller construction in isolated tests.
+     * @param service private coordinator
+     * @param access installation profile
+     */
+    AiController(AiService service, AccessMode access) { this(service, access, null); }
+
+    /** Consumes one app grant for the already authenticated temporary workspace.
+     * @param request authenticated bounded token body
+     * @return nonsecret activation receipt
+     * @throws IOException malformed body or serialization
+     * @throws AiFailure denied authority
+     */
+    @PostMapping(value = "/access/redeem", consumes = "application/json")
+    byte[] redeem(HttpServletRequest request) throws IOException {
+        if (!access.anonymous() || request.getQueryString() != null) throw new AiFailure("FORBIDDEN");
+        PublicWorkspace workspace = PublicWorkspace.from(request);
+        if (workspace == null || grants == null) throw new AiFailure("FORBIDDEN");
+        byte[] bytes = request.getInputStream().readNBytes(257);
+        if (bytes.length > 256) throw new AiFailure("INVALID_REQUEST");
+        var value = DocumentJson.request(bytes);
+        DocumentJson.fields(value, "token");
+        if (!value.path("token").isTextual()) throw new AiFailure("INVALID_REQUEST");
+        service.requireEnabled();
+        workspace.grantAi(value.path("token").textValue(), grants);
+        return reply("OK", com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode().put("enabled", true));
+    }
+
+    /** Selects authority from the filter-installed scope and gates every operation.
+     * @param request authenticated request
+     * @return selected scoped coordinator
+     */
+    private AiService service(HttpServletRequest request) {
+        route(request);
+        PublicWorkspace workspace = PublicWorkspace.from(request);
+        return workspace == null ? service : workspace.ai(service);
+    }
 
     /** Returns only authenticated nonsecret configuration.
      * @param request exact canonical HTTP request
@@ -30,7 +72,7 @@ final class AiController {
      * @throws IOException serialization failure
      */
     @GetMapping("/config")
-    byte[] config(HttpServletRequest request) throws IOException { route(request); return reply("OK", service.config()); }
+    byte[] config(HttpServletRequest request) throws IOException { route(request); return reply("OK", service(request).config()); }
 
     /** Prepares one exact-bound proposal without dispatch before consent.
      * @param request bounded authenticated create
@@ -38,7 +80,7 @@ final class AiController {
      * @throws IOException malformed body or serialization failure
      */
     @PostMapping(value = "/jobs", consumes = "application/json")
-    byte[] create(HttpServletRequest request) throws IOException { return reply("SUBMITTED", service.create(body(request))); }
+    byte[] create(HttpServletRequest request) throws IOException { return reply("SUBMITTED", service(request).create(body(request))); }
 
     /** Polls retained status without resuming graph work.
      * @param id opaque scoped UUID
@@ -48,7 +90,7 @@ final class AiController {
      */
     @GetMapping("/jobs/{id}")
     byte[] read(@PathVariable String id, HttpServletRequest request) throws IOException {
-        route(request); identifier(id); return reply("OK", service.read(id));
+        route(request); identifier(id); return reply("OK", service(request).read(id));
     }
 
     /** Approves one exact current provider payload.
@@ -60,7 +102,7 @@ final class AiController {
      */
     @PostMapping(value = "/jobs/{id}/disclosure", consumes = "application/json")
     byte[] consent(@PathVariable String id, HttpServletRequest request) throws IOException, InterruptedException {
-        identifier(id); return reply("OK", service.consent(id, body(request)));
+        identifier(id); return reply("OK", service(request).consent(id, body(request)));
     }
 
     /** Cancels publication and drains owned work.
@@ -71,7 +113,7 @@ final class AiController {
      */
     @PostMapping(value = "/jobs/{id}/cancel", consumes = "application/json")
     byte[] cancel(@PathVariable String id, HttpServletRequest request) throws IOException {
-        identifier(id); return reply("OK", service.cancel(id, body(request)));
+        identifier(id); return reply("OK", service(request).cancel(id, body(request)));
     }
 
     /** Returns a short local apply receipt after authoritative revalidation.
@@ -83,7 +125,7 @@ final class AiController {
      */
     @PostMapping(value = "/jobs/{id}/approve", consumes = "application/json")
     byte[] approve(@PathVariable String id, HttpServletRequest request) throws IOException, InterruptedException {
-        identifier(id); return reply("OK", service.approve(id, body(request)));
+        identifier(id); return reply("OK", service(request).approve(id, body(request)));
     }
 
     /** Applies private profile and exact no-query policy before every route.
@@ -91,7 +133,11 @@ final class AiController {
      * @throws AiFailure denied or malformed boundary state
      */
     private void route(HttpServletRequest request) {
-        if (access.anonymous()) throw new AiFailure("FORBIDDEN");
+        if (access.anonymous()) {
+            PublicWorkspace workspace = PublicWorkspace.from(request);
+            if (workspace == null) throw new AiFailure("FORBIDDEN");
+            workspace.requireAi();
+        }
         if (request.getQueryString() != null) throw new AiFailure("INVALID_REQUEST");
     }
 

@@ -33,7 +33,8 @@ The settings file must contain exactly these keys:
 Add only `"access_request_config": "/var/lib/allow-intake-private/settings.json"`
 to the protected deployment `instance.json`. The service forwards the validated
 path, disables core dumps and keeps secret values out of command-line arguments.
-The setting is independent of `ai_mode`; anonymous AI remains disabled. Direct
+The intake setting is independent of AI grants. Operators issue separate passes
+for approved users to enter at `/activate-ai`. Direct
 local launches use `--allow.access-request.config=/absolute/protected/settings.json`.
 Leave that option absent to keep intake OFF. Never use production credentials in
 tests or commit settings, inbox addresses, request records or verification codes.

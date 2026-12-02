@@ -107,8 +107,8 @@ class DeploymentTests(unittest.TestCase):
             self.assertIn('--server.tomcat.threads.max=16',
                           self.f.service.public_transport_bounds({'access_request_config': str(settings)}))
 
-    def test_ai_configuration_requires_private_and_closed_settings(self):
-        """Default OFF needs no runtime; anonymous AI and incomplete remote fail."""
+    def test_ai_configuration_requires_explicit_authority_and_closed_settings(self):
+        """Default OFF needs no runtime; unprovisioned public AI and incomplete remote fail."""
         self.assertEqual(self.f.trust.load_config(self.f.config()).get('ai_mode', 'OFF'), 'OFF')
         path = self.f.config(ai_mode='FIXTURE', ai_ledger='/tmp/ai-private-ledger')
         self.assertEqual(self.f.trust.load_config(path)['ai_mode'], 'FIXTURE')
@@ -118,6 +118,30 @@ class DeploymentTests(unittest.TestCase):
         path = self.f.config(ai_mode='REMOTE_ASSISTED', ai_ledger='/tmp/ai-ledger')
         with self.assertRaises(ValueError):
             self.f.trust.load_config(path)
+
+    def test_public_ai_requires_protected_external_grants_and_forwards_path(self):
+        """Only a provisioned private external directory enables public AI settings."""
+        with tempfile.TemporaryDirectory() as directory:
+            grants = Path(directory) / 'grants'
+            grants.mkdir(mode=0o700)
+            settings = dict(access_mode='ANONYMOUS', ai_mode='FIXTURE',
+                            ai_ledger='/tmp/ai-ledger', ai_grants_directory=str(grants))
+            config = self.f.trust.load_config(self.f.config(**settings))
+            self.assertIn('--allow.ai.grants-directory=' + str(grants),
+                          self.f.service.ai_arguments(config))
+            grants.chmod(0o755)
+            with self.assertRaises(ValueError):
+                self.f.trust.load_config(self.f.config(**settings))
+            grants.chmod(0o700)
+            link = Path(directory) / 'linked'
+            link.symlink_to(grants, target_is_directory=True)
+            with self.assertRaises(ValueError):
+                self.f.trust.load_config(self.f.config(**{**settings, 'ai_grants_directory': str(link)}))
+            for invalid in (None, '', str(grants / 'missing'), str(self.f.root), 'relative', str(grants / '..' / 'grants')):
+                with self.subTest(path=invalid), self.assertRaises(ValueError):
+                    self.f.trust.load_config(self.f.config(**{**settings, 'ai_grants_directory': invalid}))
+            with self.assertRaises(ValueError):
+                self.f.trust.load_config(self.f.config(ai_grants_directory=str(grants)))
 
     def setUp(self):
         """Allocate an independent manifest-complete fixture."""
@@ -391,6 +415,14 @@ class DeploymentTests(unittest.TestCase):
 
 class PackagingTests(unittest.TestCase):
     """Check actual archive contents, normalized modes and private output files."""
+    def test_workspace_token_operator_files_are_packaged(self):
+        """The operator issuer ships alongside its grant contract and formal model."""
+        for name in ('scripts/issue_ai_tokens.py', 'spec/ai-workspace-tokens.json',
+                     'formal/Allow/AiWorkspaceTokens.lean'):
+            with self.subTest(name=name):
+                self.assertIn(name, package.FIXED)
+                self.assertTrue((REPO / name).is_file())
+
     def test_sensitive_member_denials(self):
         """Never admit runtime, credentials, cached code or learned checkpoints."""
         for name in ('.runtime/database.json', '../escape', '/absolute', 'models/private.pt',
@@ -413,6 +445,9 @@ class PackagingTests(unittest.TestCase):
                 with zipfile.ZipFile(output) as archive:
                     manifest = json.loads(archive.read('MANIFEST.json'))
                     self.assertEqual(manifest['access_modes'], ['PRIVATE', 'ANONYMOUS'])
+                    self.assertEqual(manifest['ai_default'], 'OFF')
+                    self.assertIs(manifest['ai_requires_operator_opt_in'], True)
+                    self.assertIs(manifest['anonymous_ai_requires_workspace_grant'], True)
                     self.assertEqual(manifest['native_target_acceptance'], 'OPEN')
                     self.assertIn('Private-transfer', manifest['scope'])
                     self.assertEqual(manifest['files']['app.py'], hashlib.sha256(source.read_bytes()).hexdigest())

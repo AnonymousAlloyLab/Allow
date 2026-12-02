@@ -76,7 +76,7 @@ final class AnonymousSessions {
         this.clock = clock;
         enrollment = new PublicBudget(4, 1.0 / 60, clock);
         if (!mode.anonymous()) return;
-        if (!policy.origin(0).startsWith("https://") || WarmRuntime.enabled()) {
+        if ((!mode.localWorkspaces() && !policy.origin(0).startsWith("https://")) || WarmRuntime.enabled()) {
             throw new IOException("Public profile requires HTTPS deployment and fresh workers");
         }
         runtime.requireReady();

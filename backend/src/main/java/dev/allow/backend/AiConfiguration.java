@@ -32,14 +32,16 @@ final class AiConfiguration {
      * @param keyFile protected external credential path
      * @param keyStdin explicit inherited startup pipe selection
      * @param access closed installation access mode
+     * @param grants explicit public grant storage
      * @throws IOException unavailable protected credential
      * @throws IllegalArgumentException denied or malformed boundary state
      */
+    @org.springframework.beans.factory.annotation.Autowired
     AiConfiguration(@Value("${allow.ai.mode:OFF}") String mode, @Value("${allow.corpus.root:}") String directory,
             @Value("${allow.ai.ledger:}") String ledger, @Value("${allow.ai.ceiling-micro-usd:100000}") long ceiling,
             @Value("${allow.ai.terms-version:}") String terms, @Value("${allow.ai.tariff-version:}") String tariff,
             @Value("${allow.ai.key-file:}") String keyFile, @Value("${allow.ai.key-stdin:false}") boolean keyStdin,
-            AccessMode access) throws IOException {
+            AccessMode access, AiGrants grants) throws IOException {
         if (!Set.of("OFF", "FIXTURE", "REMOTE_ASSISTED").contains(mode)) throw new IllegalArgumentException("Unknown AI mode");
         this.mode = mode;
         this.root = directory.isBlank() ? null : Path.of(directory).toAbsolutePath().normalize();
@@ -47,18 +49,36 @@ final class AiConfiguration {
         this.ceiling = ceiling;
         this.terms = terms.isBlank() ? "fixture-v1" : terms;
         this.tariff = tariff;
-        if (!mode.equals("OFF")) validate(access, keyFile, keyStdin);
+        if (!mode.equals("OFF")) validate(access, keyFile, keyStdin, grants.enabled());
+    }
+
+    /** Preserves isolated private configuration construction without public grants.
+     * @param mode trusted provider mode
+     * @param directory trusted package root
+     * @param ledger external accounting path
+     * @param ceiling cost ceiling
+     * @param terms disclosure terms
+     * @param tariff reviewed tariff
+     * @param keyFile protected key source
+     * @param keyStdin inherited key pipe selection
+     * @param access installation profile
+     * @throws IOException invalid configuration
+     */
+    AiConfiguration(String mode, String directory, String ledger, long ceiling, String terms, String tariff,
+                    String keyFile, boolean keyStdin, AccessMode access) throws IOException {
+        this(mode, directory, ledger, ceiling, terms, tariff, keyFile, keyStdin, access, new AiGrants("", directory));
     }
 
     /** Checks enabled-private requirements and reads only explicitly supplied credentials.
      * @param access installation routing mode
      * @param keyFile operator credential path
      * @param keyStdin explicitly selected private pipe
+     * @param grants whether public grants are provisioned
      * @throws IOException unavailable credential source
      * @throws IllegalArgumentException denied or malformed boundary state
      */
-    private void validate(AccessMode access, String keyFile, boolean keyStdin) throws IOException {
-        if (access.anonymous() || root == null || ceiling < 50000 || ceiling > 10000000
+    private void validate(AccessMode access, String keyFile, boolean keyStdin, boolean grants) throws IOException {
+        if ((access.anonymous() && !grants) || root == null || ceiling < 50000 || ceiling > 10000000
                 || ledger.isBlank() || !Path.of(ledger).isAbsolute() || Path.of(ledger).normalize().startsWith(root)) {
             throw new IllegalArgumentException("Invalid private AI configuration");
         }

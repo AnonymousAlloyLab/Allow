@@ -78,12 +78,12 @@ def access_request_arguments(config):
 
 
 def ai_arguments(config):
-    """Forward only closed nonsecret private AI configuration to Spring."""
+    """Forward only closed nonsecret AI configuration to Spring."""
     mode = config.get('ai_mode', 'OFF')
     args = ['--allow.ai.mode=' + mode]
     names = {'ai_ledger': 'ledger', 'ai_ceiling_micro_usd': 'ceiling-micro-usd',
              'ai_terms_version': 'terms-version', 'ai_tariff_version': 'tariff-version',
-             'ai_key_file': 'key-file'}
+             'ai_key_file': 'key-file', 'ai_grants_directory': 'grants-directory'}
     for key, name in names.items():
         if key in config:
             args.append('--allow.ai.' + name + '=' + str(config[key]))

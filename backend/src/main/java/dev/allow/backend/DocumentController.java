@@ -40,8 +40,13 @@ final class DocumentController {
 
     /** Drains conflicting background AI before an ordinary manual admission.
      * @param document affected document, or null for workspace create
+     * @param request authenticated request
      */
-    private void preempt(String document) { if (ai != null) ai.preempt(document); }
+    private void preempt(HttpServletRequest request, String document) {
+        PublicWorkspace workspace = PublicWorkspace.from(request);
+        if (workspace != null) workspace.preemptAi(document);
+        else if (ai != null) ai.preempt(document);
+    }
 
     /** Lists only the authenticated workspace's bounded document summaries.
      * @param request authenticated scoped request
@@ -90,7 +95,7 @@ final class DocumentController {
     @PostMapping(value = "/{id}/validate", consumes = "application/json")
     byte[] validate(@PathVariable String id, HttpServletRequest request) throws IOException, InterruptedException {
         identifier(id);
-        preempt(id);
+        preempt(request, id);
         return queries(request).validate(id, body(request));
     }
 
@@ -154,7 +159,7 @@ final class DocumentController {
     private byte[] comparison(String id, HttpServletRequest request, String operation) throws IOException, InterruptedException {
         identifier(id);
         if (request.getQueryString() != null) throw new IllegalArgumentException("Comparison query parameters unsupported");
-        preempt(id);
+        preempt(request, id);
         return queries(request).compare(id, body(request), operation);
     }
 
@@ -194,7 +199,7 @@ final class DocumentController {
     @PostMapping(value = "/{id}/analyze", consumes = "application/json")
     byte[] analyze(@PathVariable String id, HttpServletRequest request) throws IOException, InterruptedException {
         identifier(id);
-        preempt(id);
+        preempt(request, id);
         return queries(request).analyze(id, body(request));
     }
 
@@ -238,7 +243,7 @@ final class DocumentController {
     private byte[] mutation(HttpServletRequest request, String document, String operation)
             throws IOException, InterruptedException {
         if (request.getQueryString() != null) throw new IllegalArgumentException("Mutation query parameters unsupported");
-        preempt(document.equals("CREATE") ? null : document);
+        preempt(request, document.equals("CREATE") ? null : document);
         return mutations(request).mutate(new DocumentRequest(document, request.getRequestURI(), operation, body(request)));
     }
 

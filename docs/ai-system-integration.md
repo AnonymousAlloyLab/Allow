@@ -1,19 +1,47 @@
-# Private AI assistance in the workbench
+# AI assistance in the workbench
 
 Allow now connects the React assistant to Spring and the existing LangGraph
 workflow. The first integration supports complete models in the block grammar,
-source proposals and explanations. It is a private pilot: AI defaults to `OFF`,
-and anonymous installations cannot enable it. RAG, partial-slot completion,
-public paid assistance and commercial release remain separate work.
+source proposals and explanations. AI defaults to `OFF`. An operator can enable
+a private installation or issue passes to individual temporary workspaces.
+RAG and partial-slot completion remain separate work.
 
 The [JSON supplement](../spec/ai-system-integration.json) received six exact-hash
 reviews before implementation. Its [24-theorem Lean model](../formal/Allow/AiSystemIntegration.lean)
 passed two matching clean builds. The model checks finite protocol rules; it does
 not prove the implementation, model intent, anonymization secrecy or deployment.
 
+## Temporary workspace access
+
+Open `/activate-ai` on the same origin as the workbench. Resume this tab’s
+workspace or select **Start temporary workspace**, enter one Allow AI token,
+then select **Activate and open workbench**. Create or open a saved model to
+see **Model assistant**. If the connection drops during activation, revisit the
+activation page in the same tab to recover an active grant.
+
+Each pass activates one workspace. Unused passes expire on the date in their
+delivery file. An activated grant ends when its workspace ends or its token
+expires, whichever happens first. The separate email verification page records
+access requests for operator review. The provider API key stays on the server.
+
+Operators can issue three seven-day passes using private directories outside
+the installation. Run the issuer as the service owner. Keep the delivery file
+private and give each intended user their own token.
+
+```bash
+python3 scripts/issue_ai_tokens.py --count 3 --days 7 \
+  --grants-directory /var/lib/allow-private/grants \
+  --output /var/lib/allow-private/delivery/passes.json
+```
+
+For local use, the `LOCAL_WORKSPACES` mode accepts only a direct IPv4 loopback
+connection with an exact origin and host. The IIS `ANONYMOUS` profile uses its
+configured HTTPS origin. Both enforce the same grant, consent, accounting and
+workspace rules. [Deployment configuration](../deploy/README.md#optional-ai-runtime)
+
 ## Using the assistant
 
-Open a saved model in an AI-enabled private installation. Enter an intent and
+Open a saved model in your activated workspace or AI-enabled private installation. Enter an intent and
 choose **Prepare payload**. Spring validates the current draft, replaces its
 declaration and binder names with anonymous slots, and presents the exact request
 that would be sent. Comments and display names are excluded from model context;
@@ -43,7 +71,7 @@ that an edit meets the user's intent.
 The transfer package uses the existing IIS frontend/reverse proxy and Linux/WSL
 Spring backend. The AI process is a private child with framed stdin/stdout IPC;
 there is no additional public port or database connection. All document SQL still
-passes through SQLeanParser. The [operator guide](../deploy/README.md#optional-private-ai-runtime)
+passes through SQLeanParser. The [operator guide](../deploy/README.md#optional-ai-runtime)
 describes the offline hash-locked optional runtime and private configuration.
 
 Modes are `OFF`, `FIXTURE` and `REMOTE_ASSISTED`. FIXTURE deliberately returns an

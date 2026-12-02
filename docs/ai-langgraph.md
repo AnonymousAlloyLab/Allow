@@ -4,7 +4,8 @@ This is the first executable component of the
 [AI development contract](ai-native-development.md). It uses the installed
 LangGraph 1.2.19, an OpenAI `gpt-6.1-sol` adapter, a durable dispatch journal and the
 existing sandboxed Java document verifier. It is an isolated library and authored
-fixture CLI. The public website remains AI-disabled. The subsequent
+fixture CLI. AI defaults to OFF. An enabled installation can grant access to
+an individual temporary workspace. The subsequent
 [private system integration](ai-system-integration.md) supplies Spring authority,
 payload consent and browser draft apply/undo. Typed-slot editing and RAG grants
 remain pending.

@@ -19,17 +19,30 @@ jobs:
             /backend/
             /config/
             /db/
+            /deploy/linux/
             /dist/allow-iis-wsl-anonymous-20261104-r5.zip
+            /formal/Allow/AiWorkspaceTokens.lean
             /gates/document/headless-preview-fixture.json
             /retrieval/
             /scripts/
             /spec/
+            /tests/ai/
       - name: Install the Linux worker and database build prerequisites
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends openjdk-17-jdk-headless bubblewrap util-linux python3-venv build-essential bison flex
           echo "JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64" >> "$GITHUB_ENV"
           echo "/usr/lib/jvm/java-17-openjdk-amd64/bin" >> "$GITHUB_PATH"
+      - name: Verify AI token issuance and browser activation states
+        run: |
+          /usr/bin/python3 -B -m unittest discover -s tests/ai -v
+          node scripts/test_ai_entry.mjs
+      - name: Verify AI grant deployment settings and package inputs
+        run: |
+          /usr/bin/python3 -I -B deploy/linux/test_deployment.py -v \
+            DeploymentTests.test_ai_configuration_requires_explicit_authority_and_closed_settings \
+            DeploymentTests.test_public_ai_requires_protected_external_grants_and_forwards_path \
+            PackagingTests.test_workspace_token_operator_files_are_packaged
       - name: Verify the backend and sandboxed worker
         run: |
           maven=$(/usr/bin/python3 scripts/bootstrap.py)
@@ -61,7 +74,10 @@ jobs:
       - name: Check saved-analysis theorem types and allowed axioms
         working-directory: formal
         run: lake env lean ../tests/formal/SavedAnalysis.lean
+      - name: Check AI workspace grant theorem types and allowed axioms
+        working-directory: formal
+        run: lake env lean ../tests/formal/AiWorkspaceTokens.lean
       - name: Check the annotated public ACGN tag, source tree and tagged Alloy JAR
         run: |
-          git clone --bare --depth 1 --filter=blob:none --branch v3 https://github.com/AlexandervonWu/ACGN.git "$RUNNER_TEMP/acgn.git"
+          git clone --bare --depth 1 --filter=blob:none --branch v3.5 https://github.com/AlexandervonWu/ACGN.git "$RUNNER_TEMP/acgn.git"
           /usr/bin/python3 scripts/verify_acgn_reference.py "$RUNNER_TEMP/acgn.git"

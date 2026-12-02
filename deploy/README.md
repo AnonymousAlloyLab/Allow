@@ -81,14 +81,14 @@ This is a private-transfer deployment candidate. Native target acceptance,
 commercial release and public artifact redistribution have separate unresolved
 gates. Public hosting does not establish redistribution rights.
 
-## Optional private AI runtime
+## Optional AI runtime
 
 AI is `OFF` in generated configurations, and OFF does not require the optional
-runtime or a provider credential. Anonymous installations cannot enable AI.
-Private AI remains subject to the integration release and consent gates; this
+runtime or a provider credential. Anonymous installations require an explicitly
+provisioned external grant directory to enable AI. AI remains subject to the integration release and consent gates; this
 archive does not establish native IIS/WSL acceptance or a commercial launch.
 
-For an authorized private pilot, prepare a private offline wheelhouse containing
+For an authorized pilot, prepare a private offline wheelhouse containing
 the exact Python 3.12 wheels in `retrieval/requirements-ai.lock`. The installer
 uses `--require-hashes --no-index` and rejects source distributions. Set
 `ai_mode` to `FIXTURE` or `REMOTE_ASSISTED` in the owner-only instance JSON and
@@ -110,7 +110,7 @@ does not overwrite or remove a prior ledger or runtime:
   --provision-ai /absolute/path/to/offline-wheelhouse
 ```
 
-The setup records a private hash inventory of the installed runtime. On private
+The setup records a private hash inventory of the installed runtime. On
 AI startup, the service verifies that inventory and the packaged dependency lock.
 The bridge starts with system Python in isolated, no-site mode, verifies the
 inventory again before adding the attested site directory, and does not execute
@@ -118,3 +118,33 @@ inventory again before adding the attested site directory, and does not execute
 investigate it rather than deleting accounting state. Turning AI OFF requires no
 AI runtime. Installation paths, the external journal and its lifetime ceiling
 remain operator-controlled; no HTTP request can select or reset them.
+
+For optional token access in an `ANONYMOUS` installation, add
+`"ai_grants_directory": "/absolute/external/private/grants"` alongside the enabled
+AI settings above. Create that directory first as the service account, with mode
+0700, outside the installation and beneath protected, unlinked ancestors. The
+service forwards its path as `allow.ai.grants-directory`; it never puts token
+contents in startup arguments. The directory is optional for private installs
+and forbidden when AI is OFF. Existing instance configurations need no changes.
+Run the operator issuer as the service owner to generate expiring passes and a
+private delivery file. From the package root, open `docs/ai-system-integration.md`
+and follow the instructions under “Temporary workspace access”.
+
+Issue markers according to `spec/ai-workspace-tokens.json`: distribute the
+plaintext token outside this repository, and write only its SHA-256-named 0600
+marker containing Unix expiry seconds followed by a newline. Removing an unused
+marker revokes that token. Consumption is one-use, even across service restarts;
+a failure after consumption can require operator reissuance. Grant authority
+ends with the token expiry or temporary workspace, whichever comes first.
+
+Send users to `/activate-ai` on the workbench origin. They resume their current
+tab workspace or explicitly create a temporary workspace; activation then returns
+to the workbench in that tab. Do not distribute tokens in URLs. IIS forwards both
+`/activate-ai` and `/activate-ai.js` through its existing catch-all backend rule;
+no IIS static-file copy or extra rewrite rule is needed. Generated configurations
+continue to select OFF and do not create a grant directory.
+
+Ubuntu 24.04's Python 3.12 is the supported deployment interpreter. The pinned
+LangGraph 1.2.19 and its checkpoint, prebuilt and SDK wheels declare Python >=3.10;
+use the locked Python 3.12 wheelhouse for native dependencies too. Local wheel
+metadata compatibility does not constitute a native target acceptance run.

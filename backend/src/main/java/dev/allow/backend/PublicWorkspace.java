@@ -15,6 +15,9 @@ final class PublicWorkspace {
     private final DocumentGateway gateway;
     private final DocumentMutations mutations;
     private final DocumentQueries queries;
+    private long aiExpiry;
+    private long aiDeadline;
+    private AiService ai;
     private boolean active;
     private boolean revoked;
     private boolean provisioning = true;
@@ -71,7 +74,51 @@ final class PublicWorkspace {
     synchronized boolean live() { return active && clock.getAsLong() - deadline < 0; }
 
     /** Revokes access immediately without claiming that workers or rows are absent. */
-    synchronized void retire() { revoked = true; active = false; }
+    void retire() {
+        AiService service;
+        synchronized (this) { revoked = true; active = false; service = ai; }
+        if (service != null) service.close();
+    }
+
+    /** Installs a consumed grant only while the immutable workspace is live.
+     * @param token transient app token
+     * @param grants trusted pending-marker registry
+     * @throws AiFailure absent or already consumed authority
+     */
+    synchronized void grantAi(String token, AiGrants grants) {
+        if (!live() || aiExpiry != 0) throw new AiFailure("FORBIDDEN");
+        aiExpiry = grants.consume(token);
+        long remaining = java.util.concurrent.TimeUnit.SECONDS.toNanos(aiExpiry - System.currentTimeMillis() / 1000);
+        long now = clock.getAsLong();
+        aiDeadline = now + Math.min(remaining, deadline - now);
+        requireAi();
+    }
+
+    /** Rejects expired grants independently of workspace capability authority.
+     * @throws AiFailure absent or expired entitlement
+     */
+    synchronized void requireAi() {
+        if (!live() || aiExpiry <= System.currentTimeMillis() / 1000 || clock.getAsLong() - aiDeadline >= 0) throw new AiFailure("FORBIDDEN");
+    }
+
+    /** Resolves a coordinator bound to this exact workspace object and scoped queries.
+     * @param prototype trusted installation coordinator
+     * @return workspace coordinator
+     */
+    synchronized AiService ai(AiService prototype) {
+        requireAi();
+        if (ai == null) ai = prototype.scoped(this);
+        return ai;
+    }
+
+    /** Drains only this workspace's AI before manual work without holding its monitor.
+     * @param document affected document or null for all
+     */
+    void preemptAi(String document) {
+        AiService service;
+        synchronized (this) { service = ai; }
+        if (service != null) service.preempt(document);
+    }
 
     /** Separates provisioning from a revoked scope ready to begin draining.
      * @return whether retirement can cancel owned work

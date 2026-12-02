@@ -19,6 +19,7 @@ final class AuthorityFilter extends OncePerRequestFilter {
     private final DeploymentPolicy policy;
     private final PublicAccess publicAccess;
     private final AiAccessRequest accessRequest;
+    private final AccessMode mode;
 
     /**
      * Stores launch authority.
@@ -26,13 +27,25 @@ final class AuthorityFilter extends OncePerRequestFilter {
      * @param policy exact routing policy
      * @param publicAccess isolated public profile
      * @param accessRequest isolated request intake
+     * @param mode closed transport profile
      */
     @Autowired
-    AuthorityFilter(LaunchAuthority authority, DeploymentPolicy policy, PublicAccess publicAccess, AiAccessRequest accessRequest) {
+    AuthorityFilter(LaunchAuthority authority, DeploymentPolicy policy, PublicAccess publicAccess, AiAccessRequest accessRequest, AccessMode mode) {
+        this.mode = mode;
         this.authority = authority;
         this.policy = policy;
         this.publicAccess = publicAccess;
         this.accessRequest = accessRequest;
+    }
+
+    /** Preserves existing isolated filter wiring.
+     * @param authority private launch verifier
+     * @param policy routing policy
+     * @param publicAccess public workspace handler
+     * @param accessRequest public intake
+     */
+    AuthorityFilter(LaunchAuthority authority, DeploymentPolicy policy, PublicAccess publicAccess, AiAccessRequest accessRequest) {
+        this(authority, policy, publicAccess, accessRequest, new AccessMode("PRIVATE"));
     }
 
     /** Preserves the private-only isolated filter construction seam.
@@ -68,7 +81,7 @@ final class AuthorityFilter extends OncePerRequestFilter {
             reject(response, 400);
             return;
         }
-        if (!validRoute(request)) { reject(response, 403); return; }
+        if (!localTransport(request) || !validRoute(request)) { reject(response, 403); return; }
         if (accessRequest != null && accessRequest.handle(request, response)) return;
         if (publicAccess != null && publicAccess.handle(request, response, chain)) return;
         boolean guarded = !RequestPaths.publicRead(request.getMethod(), request.getRequestURI());
@@ -77,6 +90,25 @@ final class AuthorityFilter extends OncePerRequestFilter {
             return;
         }
         chain.doFilter(request, response);
+    }
+
+    /** Requires literal direct loopback endpoints and rejects every proxy forwarding header.
+     * @param request container-observed request
+     * @return whether direct workstation transport is established
+     */
+    private boolean localTransport(HttpServletRequest request) {
+        if (!mode.localWorkspaces()) return true;
+        if (!"127.0.0.1".equals(request.getLocalAddr())) return false;
+        String peer = request.getRemoteAddr();
+        if (peer == null || !peer.matches("[0-9a-fA-F:.]+")) return false;
+        try {
+            if (!java.net.InetAddress.getByName(peer).isLoopbackAddress()) return false;
+        } catch (java.net.UnknownHostException denied) { return false; }
+        for (String name : Collections.list(request.getHeaderNames())) {
+            String lower = name.toLowerCase(java.util.Locale.ROOT);
+            if (lower.equals("forwarded") || lower.startsWith("x-forwarded-") || lower.equals("x-real-ip")) return false;
+        }
+        return true;
     }
 
     /** Checks exact routing before public or private authentication branches.

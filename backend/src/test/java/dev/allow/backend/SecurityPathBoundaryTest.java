@@ -110,6 +110,10 @@ class SecurityPathBoundaryTest {
         assertFalse(RequestPaths.publicRead("GET", "/assets/a.js/../api/config"));
         assertFalse(RequestPaths.publicRead("POST", "/"));
         assertTrue(RequestPaths.publicRead("GET", "/"));
+        assertTrue(RequestPaths.publicRead("GET", "/activate-ai"));
+        assertTrue(RequestPaths.publicRead("HEAD", "/activate-ai.js"));
+        assertFalse(RequestPaths.publicRead("POST", "/activate-ai"));
+        assertFalse(RequestPaths.publicRead("GET", "/activate-ai/"));
         assertTrue(RequestPaths.publicRead("HEAD", "/index.html"));
     }
 

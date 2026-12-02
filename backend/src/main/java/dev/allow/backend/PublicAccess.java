@@ -136,8 +136,18 @@ final class PublicAccess {
      */
     private boolean allowedRoute(String path) {
         return path.equals("/api/config") || path.equals("/api/jobs") || path.startsWith("/api/jobs/")
-                || documentRoute(path)
+                || aiRoute(path) || documentRoute(path)
                 || path.equals("/api/public/workspaces/current");
+    }
+
+    /** Enumerates only the installed AI routes, each independently entitlement gated.
+     * @param path canonical path
+     * @return whether installed AI route is eligible
+     */
+    private boolean aiRoute(String path) {
+        String root = "/api/ai/v1/";
+        return path.equals(root + "config") || path.equals(root + "access/redeem") || path.equals(root + "jobs")
+                || path.matches(root + "jobs/[0-9a-f-]{36}(?:/(?:disclosure|cancel|approve))?");
     }
 
     /** Enumerates document routes allowed to hold anonymous owner authority.
@@ -168,6 +178,10 @@ final class PublicAccess {
         boolean ended = request.getMethod().equals("DELETE")
                 && request.getRequestURI().equals("/api/public/workspaces/current") && staged.getStatus() == 204;
         if (!workspace.live() && !ended) throw new PublicFailure(401, "SESSION_EXPIRED");
+        if (aiRoute(request.getRequestURI())) {
+            try { workspace.requireAi(); }
+            catch (AiFailure denied) { throw new PublicFailure(403, "FORBIDDEN"); }
+        }
         staged.copyBodyToResponse();
     }
 

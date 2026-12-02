@@ -55,3 +55,21 @@ theorem pilot_requires_loopback (b p a r : Bool) :
   simp [pilotTransport, Bool.and_eq_true]
 
 end Allow.AiWorkspaceTokens
+
+namespace Allow.AiProviderPin
+
+/-- The only provider model accepted at disclosure, dispatch and response. -/
+def model : String := "gpt-6.2-sol"
+
+def admits (disclosed requested returned : String) : Bool :=
+  decide (disclosed = model ∧ requested = model ∧ returned = model)
+
+theorem admits_iff (d q r : String) :
+    admits d q r = true ↔ d = "gpt-6.2-sol" ∧ q = "gpt-6.2-sol" ∧ r = "gpt-6.2-sol" := by
+  exact decide_eq_true_iff
+
+/-- Tenths of a microdollar per token at the stated standard tariff, with 10% uplift. -/
+theorem reservation_covers (i o : Nat) (hi : i ≤ 8192) (ho : o ≤ 2048) :
+    (25 * i + 100 * o) * 11 ≤ 45056 * 100 ∧ 45056 ≤ 50000 := by omega
+
+end Allow.AiProviderPin

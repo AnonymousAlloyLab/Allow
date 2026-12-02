@@ -173,10 +173,12 @@ def fixture(base, origin, grants):
 
 def remote(base, origin, token_file):
     """Only operator-reviewed authored payloads may cross this separate paid path."""
+    model = 'gpt-6.2-sol'
     client = PublicClient(base, origin).enroll()
     try:
         client.call('/api/ai/v1/access/redeem', {'token': token_file.read_text().strip()})
-        assert client.call('/api/ai/v1/config')['mode'] == 'REMOTE_ASSISTED'
+        config = client.call('/api/ai/v1/config')
+        assert config['mode'] == 'REMOTE_ASSISTED' and config['model'] == model
         initial = client.call('/api/v1/documents', {'idempotencyKey': str(uuid.uuid4()),
                               'title': 'Authored remote AI smoke'}, 'COMMITTED')
         path = '/api/v1/documents/' + initial['documentId']
@@ -198,6 +200,10 @@ def remote(base, origin, token_file):
             assert job['attempt'] <= 2 and len(hashes) < 2
             digest = hashlib.sha256(job['payload'].encode()).hexdigest()
             assert digest == job['payloadHash']
+            request = json.loads(job['payload'])
+            assert job['model'] == request['model'] == model
+            assert request['service_tier'] == 'default' and request['store'] is False
+            assert request['prompt_cache_options'] == {'mode': 'implicit', 'ttl': '30m'}
             print('Exact remote disclosure payload:\n' + job['payload'], flush=True)
             print('Terms: ' + job['termsVersion'] + '; attempt: ' + str(job['attempt']), flush=True)
             if input('Consent by entering exact SHA-256 ' + digest + ': ').strip() != digest:
@@ -207,7 +213,9 @@ def remote(base, origin, token_file):
             hashes.append(digest)
         assert job['status'] == 'REVIEW_READY', 'Remote terminal status: ' + job['status'] + ':' + str(job.get('code'))
         assert client.call(path)['revision'] == 1
-        return {'status': 'PASS', 'mode': 'REMOTE_ASSISTED', 'attempts': len(hashes),
+        assert job['model'] == model and 1 <= len(hashes) <= 2
+        return {'status': 'PASS', 'mode': 'REMOTE_ASSISTED', 'model': model, 'attempts': len(hashes),
+                'terminal': job['status'], 'projection': job['proposal']['projection'],
                 'payload_hashes': hashes, 'remote_provider_called': True,
                 'accepted_revision_after_review': 1, 'scope': 'Authored example only; no automatic approval or save'}
     finally:

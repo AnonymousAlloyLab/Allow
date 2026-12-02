@@ -2,7 +2,7 @@
 
 This is the first executable component of the
 [AI development contract](ai-native-development.md). It uses the installed
-LangGraph 1.2.19, an OpenAI `gpt-6.1-sol` adapter, a durable dispatch journal and the
+LangGraph 1.2.19, an OpenAI `gpt-6.2-sol` adapter, a durable dispatch journal and the
 existing sandboxed Java document verifier. It is an isolated library and authored
 fixture CLI. AI defaults to OFF. An enabled installation can grant access to
 an individual temporary workspace. The subsequent
@@ -12,10 +12,14 @@ remain pending.
 
 The [implementation supplement](../spec/ai-langgraph-implementation.json) and
 [finite Lean model](../formal/Allow/AiLangGraphImplementation.lean) precede the
-implementation. Read the [implementation evidence](../gates/ai-langgraph-v1/report.json)
+implementation. The [active provider amendment](../spec/ai-workspace-tokens.json)
+and its [finite Lean model](../formal/Allow/AiWorkspaceTokens.lean) supersede the
+older provider identity for new operations; original contracts, dated evidence
+and council identities remain historical records. Read the [implementation evidence](../gates/ai-langgraph-v1/report.json)
 for actual results and limits, rather than inferring a complete product gate from
 the presence of these modules.
 
+The following evidence concerns GPT-6.1 Sol, not the current GPT-6.2 Sol pin.
 On 5 November 2026, all 50 component tests passed, including three real sandboxed
 Java integration tests. The offline invalid/repair fixture reached `REVIEW_READY`
 in 543 ms. The initial OpenAI test returned HTTP 401. With the user-supplied
@@ -33,7 +37,7 @@ flowchart LR
   A[Exact bound request] --> B[Prepare payload]
   B --> C[Exact consent and authority check]
   C --> D[Persist reservation and consumed attempt]
-  D --> E[GPT-6.1 Sol]
+  D --> E[GPT-6.2 Sol]
   E --> F[Closed proposal schema]
   F --> G[Sandboxed Alloy verification]
   G -->|valid source| H[Review-ready proposal]
@@ -98,10 +102,10 @@ optional. The precise kernel denial was not available for inspection.
 ## Authorized live fixture test
 
 The adapter fixes the destination to `https://api.openai.com/v1/responses` and
-requests exactly `gpt-6.1-sol`. OpenAI documents that model ID and structured
-`text.format` responses.
-([Model](https://developers.openai.com/api/docs/models/gpt-6.1-sol),
-[structured outputs](https://developers.openai.com/api/docs/guides/structured-outputs))
+requests exactly `gpt-6.2-sol`, including the returned-model check. The request
+uses `prompt_cache_options={"mode":"implicit","ttl":"30m"}` and the default
+service tier, with structured `text.format` responses. These are the current
+amendment's dispatch requirements; the older successful live fixture used 6.1.
 No alternate provider, model substitution, tool execution, redirects, proxy
 inheritance, automatic network retries or remote tracing is enabled.
 
@@ -130,11 +134,13 @@ existing terminal using `systemd-run --user --scope`; preserve the
 same paid ledger and never pass credentials through the unit configuration.
 
 The journal permanently reserves 50000 micro-USD per dispatch, with a 100000
-micro-USD total test ceiling. Under the published standard tariff checked on
-5 November 2026, the stated input/cache-write and output maxima plus a 10% regional
-premium produce a 45056 micro-USD upper estimate per call. This is conditional on
-the documented tariff/account assumptions, not a provider billing guarantee.
-([OpenAI model pricing](https://developers.openai.com/api/docs/models/gpt-6.1-sol))
+micro-USD total test ceiling. The active amendment assumes standard short-context
+pricing with the 30-minute cache tariff: at most 8192 input tokens at $2.50 per
+million and 2048 output tokens at $10 per million, plus 10% uplift. This yields
+a 45056 micro-USD upper estimate per call, covered by the 50000 reservation.
+The Lean model proves this arithmetic under the stated bounds; it does not prove
+provider prices, account terms or actual billing. Operators must review applicable
+terms and the standard tariff for this model/cache configuration before dispatch.
 Unknown pricing or account surcharges must be resolved before paid dispatch.
 An HTTP error or timeout never refunds a reservation automatically.
 

@@ -14,6 +14,13 @@ import org.springframework.stereotype.Component;
 /** Closed private pilot configuration; no provider authority is browser-selectable. */
 @Component
 final class AiConfiguration {
+    /** Exact provider identity bound to every new job and disclosure. */
+    private static final String MODEL = "gpt-6.2-sol";
+    /** Returns the single provider identity.
+     * @return pinned model name
+     */
+    static String model() { return MODEL; }
+
     private final String mode;
     private final String terms;
     private final String tariff;
@@ -179,7 +186,7 @@ final class AiConfiguration {
      * @return bounded immutable-by-convention configuration
      */
     ObjectNode view() {
-        ObjectNode result = JsonNodeFactory.instance.objectNode().put("mode", mode).put("model", "gpt-6.1-sol").put("termsVersion", terms);
+        ObjectNode result = JsonNodeFactory.instance.objectNode().put("mode", mode).put("model", MODEL).put("termsVersion", terms);
         result.putObject("limits").put("jobSeconds", 60).put("calls", 2).put("sourceBytes", 32768).put("intentBytes", 4096);
         return result;
     }
@@ -202,7 +209,7 @@ final class AiConfiguration {
     /** Returns the exact immutable configuration binding.
      * @return nonsecret configuration identity
      */
-    String binding() { return mode + ":" + terms + ":" + tariff + ":" + ceiling; }
+    String binding() { return mode + ":" + terms + ":" + tariff + ":" + ceiling + ":" + MODEL; }
 
     /** Builds the only credential-bearing frame; callers never log or retain it.
      * @return fresh private initial provider choices

@@ -170,8 +170,11 @@ The [AI assistant](docs/ai-system-integration.md) connects Spring, React
 and the tested LangGraph component. Users review anonymous payloads, approve each
 attempt, inspect independently checked proposals and explicitly apply/undo a local
 draft edit. Save remains separate. AI defaults to OFF. Operators can issue expiring passes for individual
-temporary workspaces. Users enter them at [/activate-ai](docs/ai-system-integration.md#temporary-workspace-access). The isolated OpenAI fixture succeeded with GPT-6.1 Sol; the system
-integration report records the application tests and remaining release limits.
+temporary workspaces. Users enter them at [/activate-ai](docs/ai-system-integration.md#temporary-workspace-access). New remote operations pin GPT-6.2 Sol and implicit
+30-minute caching under the [active provider amendment](spec/ai-workspace-tokens.json).
+The local pilot verified a live GPT-6.2 Sol edit on its first attempt and
+presented it for review. The [integration guide](docs/ai-system-integration.md#acceptance-and-reproduction)
+records the test scope and reproduction steps.
 See the [documentation index](docs/README.md), [repository guide](docs/repository.md)
 and [generated release metadata](artifacts/README.md).
 

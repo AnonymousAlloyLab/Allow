@@ -5,6 +5,8 @@ import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import dev.allow.document.AnonymousModel;
 import dev.allow.worker.Hashes;
+import dev.allow.worker.JsonWire;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
@@ -158,16 +160,30 @@ final class AiJob {
         DocumentJson.fields(data, "binding", "attempt", "payload", "payloadHash", "model");
         int next = data.path("attempt").intValue();
         if (!data.path("attempt").isInt() || next != attempt + 1 || next > 2
-                || !binding.equals(data.path("binding").asText()) || !data.path("model").asText().equals("gpt-6.1-sol")
+                || !binding.equals(data.path("binding").asText()) || !data.path("model").asText().equals(AiConfiguration.model())
                 || !data.path("payload").isTextual()) throw new AiFailure("IPC_INVALID");
         String exact = data.path("payload").textValue();
         if (exact.length() > 4096 || !StandardCharsets.US_ASCII.newEncoder().canEncode(exact)
-                || !Hashes.text(exact).equals(data.path("payloadHash").asText())) throw new AiFailure("IPC_INVALID");
+                || !Hashes.text(exact).equals(data.path("payloadHash").asText()) || !pinnedPayload(exact)) throw new AiFailure("IPC_INVALID");
         payload = exact;
         payloadHash = Hashes.text(exact);
         attempt = next;
         consented = false;
         status = "AWAITING_DISCLOSURE";
+    }
+
+    /** Checks the model inside the exact strict JSON bytes being disclosed.
+     * @param exact ASCII provider request
+     * @return whether the request names the current model exactly
+     */
+    private boolean pinnedPayload(String exact) {
+        try {
+            JsonNode request = JsonWire.decode(exact.getBytes(StandardCharsets.US_ASCII), JsonNode.class);
+            return request != null && request.isObject() && request.path("model").isTextual()
+                    && AiConfiguration.model().equals(request.path("model").textValue());
+        } catch (IOException invalid) {
+            return false;
+        }
     }
 
     /** Confirms only the current exact disclosed bytes; duplicate confirmation is inert.
@@ -354,7 +370,7 @@ final class AiJob {
         if (expired()) stop("EXPIRED");
         ObjectNode result = JsonNodeFactory.instance.objectNode().put("id", id).put("status", status).put("binding", binding)
                 .put("expiresAt", expiresAt).put("attempt", attempt).put("payload", stopped ? null : payload).put("payloadHash", stopped ? null : payloadHash)
-                .put("model", "gpt-6.1-sol").put("termsVersion", terms).put("code", code).put("beforeSource", stopped ? null : beforeSource);
+                .put("model", AiConfiguration.model()).put("termsVersion", terms).put("code", code).put("beforeSource", stopped ? null : beforeSource);
         result.set("proposal", stopped || proposal == null ? JsonNodeFactory.instance.nullNode() : proposal.deepCopy());
         return result;
     }

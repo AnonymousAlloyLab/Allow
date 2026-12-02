@@ -36,10 +36,26 @@ example (bound peer address route : Bool) :
       ((bound = true ∧ peer = true) ∧ address = true) ∧ route = true :=
   pilot_requires_loopback bound peer address route
 
+-- Pin proofs are checked through their exported types, independently of implementation.
+example (d q r : String) :
+    Allow.AiProviderPin.admits d q r = true ↔
+      d = "gpt-6.2-sol" ∧ q = "gpt-6.2-sol" ∧ r = "gpt-6.2-sol" :=
+  Allow.AiProviderPin.admits_iff d q r
+
+example (i o : Nat) (hi : i ≤ 8192) (ho : o ≤ 2048) :
+    (25 * i + 100 * o) * 11 ≤ 45056 * 100 ∧ 45056 ≤ 50000 :=
+  Allow.AiProviderPin.reservation_covers i o hi ho
+
+example : Allow.AiProviderPin.admits "gpt-6.2-sol" "gpt-6.2-sol" "gpt-6.2-sol" = true := by decide
+example : Allow.AiProviderPin.admits "gpt-6.1-sol" "gpt-6.2-sol" "gpt-6.2-sol" = false := by decide
+example : Allow.AiProviderPin.admits "gpt-6.2-sol" "gpt-6.1-sol" "gpt-6.2-sol" = false := by decide
+example : Allow.AiProviderPin.admits "gpt-6.2-sol" "gpt-6.2-sol" "gpt-6.1-sol" = false := by decide
+
 run_cmd do
   let allowed := #[``propext, ``Quot.sound, ``Classical.choice]
   for theoremName in #[``grant_is_bound, ``spent_denied, ``cannot_transfer, ``expired_denied,
-      ``retired_denied, ``dispatch_requires, ``pilot_requires_loopback] do
+      ``retired_denied, ``dispatch_requires, ``pilot_requires_loopback,
+      ``Allow.AiProviderPin.admits_iff, ``Allow.AiProviderPin.reservation_covers] do
     for dependency in ← Lean.collectAxioms theoremName do
       unless allowed.contains dependency do
         throwError "{theoremName} depends on unapproved axiom {dependency}"

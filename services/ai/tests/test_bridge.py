@@ -46,6 +46,11 @@ class FixtureHost:
             if kind == 'PREPARED':
                 self.consents.append((data['attempt'], data['payloadHash']))
                 assert hashlib.sha256(data['payload'].encode()).hexdigest() == data['payloadHash']
+                assert data['model'] == 'gpt-6.2-sol'
+                payload = json.loads(data['payload'])
+                assert payload['model'] == data['model']
+                assert payload['service_tier'] == 'default'
+                assert payload['prompt_cache_options'] == {'mode': 'implicit', 'ttl': '30m'}
         elif kind == 'VERIFY':
             valid = data['source'] == SOURCE
             reply = {'status': 'VALIDATED' if valid else 'INVALID',

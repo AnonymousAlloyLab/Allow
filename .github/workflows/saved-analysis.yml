@@ -33,9 +33,11 @@ jobs:
           sudo apt-get install -y --no-install-recommends openjdk-17-jdk-headless bubblewrap util-linux python3-venv build-essential bison flex
           echo "JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64" >> "$GITHUB_ENV"
           echo "/usr/lib/jvm/java-17-openjdk-amd64/bin" >> "$GITHUB_PATH"
+      - name: Reject cross-language AI provider pin drift
+        run: /usr/bin/python3 -B -m unittest discover -s tests/ai -p test_provider_pin.py -v
       - name: Verify AI token issuance and browser activation states
         run: |
-          /usr/bin/python3 -B -m unittest discover -s tests/ai -v
+          /usr/bin/python3 -B -m unittest discover -s tests/ai -p test_issue_tokens.py -v
           node scripts/test_ai_entry.mjs
       - name: Verify AI grant deployment settings and package inputs
         run: |
@@ -49,6 +51,30 @@ jobs:
           "$maven" --batch-mode --no-transfer-progress -f backend/pom.xml verify
       - name: Save on R5 and analyze on the current backend through SQLeanParser
         run: /usr/bin/python3 scripts/ci_saved_analysis_http.py
+
+  ai-workflow:
+    name: GPT-6.2 Sol provider and verification loop
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            retrieval
+            services/ai
+      - name: Install the locked Python 3.12 AI runtime
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends python3.12-venv
+          /usr/bin/python3.12 -m venv "$RUNNER_TEMP/allow-ai"
+          "$RUNNER_TEMP/allow-ai/bin/python" -m pip install --require-hashes --only-binary=:all: --no-deps -r retrieval/requirements-ai.lock
+      - name: Check exact requests, responses, repair and accounting with mock transport
+        env:
+          PYTHONPATH: retrieval
+        run: |
+          "$RUNNER_TEMP/allow-ai/bin/python" -B -m unittest -v \
+            retrieval.tests.test_ai_provider retrieval.tests.test_ai_workflow services.ai.tests.test_bridge
 
   contract:
     name: Lean contract and ACGN reference
@@ -74,7 +100,7 @@ jobs:
       - name: Check saved-analysis theorem types and allowed axioms
         working-directory: formal
         run: lake env lean ../tests/formal/SavedAnalysis.lean
-      - name: Check AI workspace grant theorem types and allowed axioms
+      - name: Check AI grant and provider pin theorem types and allowed axioms
         working-directory: formal
         run: lake env lean ../tests/formal/AiWorkspaceTokens.lean
       - name: Check the annotated public ACGN tag, source tree and tagged Alloy JAR

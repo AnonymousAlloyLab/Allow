@@ -1,5 +1,12 @@
 {
   "id": "allow-ai-workspace-tokens-v1",
+  "providerPin": {
+    "supersedes": "The provider identities in ai-langgraph-implementation.json and ai-system-integration.json for new operations.",
+    "model": "gpt-6.2-sol",
+    "endpoint": "https://api.openai.com/v1/responses",
+    "identity": "Require this exact model for disclosure, wire request, returned model and job configuration. Deny previous-model consent and responses. A failed deterministic verification may prepare one newly consented repair using the same model.",
+    "reservation": "At standard short-context pricing with the 30-minute cache tariff, 8192 input tokens at up to $2.50 per million and 2048 output tokens at $10 per million, including 10% uplift, cost at most 45056 micro-USD. Reserve 50000 per dispatch. Keep prior ledger entries and the configured lifetime ceiling."
+  },
   "amends": "Anonymous AI remains off by default. With an explicitly provisioned grant directory and an enabled provider, the operator can grant assistance in an existing temporary workspace. Email verification still only records a request.",
   "issuance": "Generate 32 random bytes per token, encoded as allow_ai_ plus 43 unpadded base64url characters. The operator distributes plaintext outside the repository. The service uses an absolute external owner-only grant directory. Each pending token has one private regular file named after the lowercase SHA-256 of the entire ASCII token. Its contents are expiry in Unix seconds. Removing an unused marker revokes that token.",
   "redeem": "POST /api/ai/v1/access/redeem requires a live anonymous workspace bearer and the closed JSON object {token}. Accept the exact token syntax, a pending unexpired marker, and an enabled configuration. Atomically consume the marker before installing a grant on this workspace incarnation. An already entitled workspace cannot consume another token. Consumption survives a service restart. Failure after consumption may require operator reissuance. Keep secrets out of URLs, responses, persistent browser storage, repository and logs.",

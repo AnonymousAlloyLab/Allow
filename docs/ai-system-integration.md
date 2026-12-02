@@ -10,6 +10,10 @@ The [JSON supplement](../spec/ai-system-integration.json) received six exact-has
 reviews before implementation. Its [24-theorem Lean model](../formal/Allow/AiSystemIntegration.lean)
 passed two matching clean builds. The model checks finite protocol rules; it does
 not prove the implementation, model intent, anonymization secrecy or deployment.
+The [active provider amendment](../spec/ai-workspace-tokens.json) and its
+[finite Lean model](../formal/Allow/AiWorkspaceTokens.lean) supersede the older
+provider identities for new operations. Original review records and council
+identities remain unchanged.
 
 ## Temporary workspace access
 
@@ -78,14 +82,23 @@ Modes are `OFF`, `FIXTURE` and `REMOTE_ASSISTED`. FIXTURE deliberately returns a
 invalid candidate followed by the original valid model, so the real verification
 and fresh-consent repair flow can be tested without paying a provider. Its UI is
 explicitly labeled and its accounting is isolated from remote accounting.
-REMOTE_ASSISTED fixes `https://api.openai.com/v1/responses` and `gpt-6.1-sol`.
-The operator must supply reviewed terms/tariff identifiers and a credential outside
+REMOTE_ASSISTED fixes `https://api.openai.com/v1/responses` and `gpt-6.2-sol`
+at disclosure, dispatch and response, with implicit 30-minute caching
+(`prompt_cache_options={"mode":"implicit","ttl":"30m"}`) and the default service tier.
+Previous-model consent and responses are denied.
+The operator must supply reviewed terms/tariff identifiers for this model and
+cache configuration, based on the applicable terms and standard tariff, and a credential outside
 the installation; the archive never contains a key. Core dumps are disabled for
 credential-bearing launch. Neither model content nor credentials enter the budget
 journal, and external tracing/checkpoints are disabled.
 
 The lifetime journal ceiling defaults to 100000 micro-USD and may be configured up
 to 10000000 before journal initialization. Each call reserves 50000 conservatively.
+The active amendment bounds each call at 8192 input tokens at $2.50 per million
+and 2048 output tokens at $10 per million under the standard short-context,
+30-minute cache tariff. With 10% uplift, the bound is 45056 micro-USD. The Lean
+arithmetic proof assumes these rates; it does not establish commercial terms
+or actual charges.
 The ceiling and FIXTURE/REMOTE profile are bound into durable state; restarting or
 changing configuration cannot reset them. An uncertain dispatch retains its
 reservation. These are tariff-dependent reservations, not observed provider bills.
@@ -123,10 +136,15 @@ current authority and head.
 
 ## Acceptance and reproduction
 
-The [integration report](../gates/ai-system-v1/report.json) binds final source,
-test, browser and package evidence. The isolated component's successful live
-GPT-6.1 Sol test remains recorded separately; fixture/browser tests do not count
-as paid model quality or performance evaluation.
+On 2 December 2026, the local workspace pilot sent an anonymized Alloy source
+edit to GPT-6.2 Sol after explicit disclosure. The first response passed the
+Java verifier and reached `REVIEW_READY` with a `BLOCK_SUPPORTED` projection.
+The saved document stayed at revision 1. The separate deterministic fixture
+exercised a failed first proposal and fresh consent for the repaired proposal.
+
+The [prior integration report](../gates/ai-system-v1/report.json) records its
+own source, browser and package evidence. The earlier isolated component test
+used GPT-6.1 Sol.
 
 ```bash
 # Existing provisioned retrieval environment; no live provider credential.

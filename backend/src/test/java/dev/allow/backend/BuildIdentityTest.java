@@ -1,15 +1,14 @@
 package dev.allow.backend;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.charset.StandardCharsets;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Guards behavior-changing resources against reuse of a stale analysis identity. */
 class BuildIdentityTest {
@@ -54,10 +53,14 @@ class BuildIdentityTest {
             assertNotNull(input);
             reference = input.readAllBytes();
         }
-        assertTrue(new String(reference, StandardCharsets.UTF_8).contains("e618529d7105c8bc0af148062a0972f0f46931e6"));
+        var pin = new ObjectMapper().readTree(reference);
+        assertEquals("v3.8.3", pin.path("tag").asText());
+        assertEquals("0c0347d5884d7441ea826b8cc4c85345d6b01478", pin.path("commit").asText());
         Path target = fixture();
+        Path profile = target.resolve("classes/profiles/acgn-reference.json");
+        Files.writeString(profile, "{\"tag\":\"previous\"}");
         String initial = BuildIdentity.read(target);
-        Files.write(target.resolve("classes/profiles/acgn-reference.json"), reference);
+        Files.write(profile, reference);
         assertNotEquals(initial, BuildIdentity.read(target));
     }
 

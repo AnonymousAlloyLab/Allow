@@ -111,5 +111,5 @@ jobs:
         run: lake env lean -DwarningAsError=true ../tests/formal/AiAccounts.lean
       - name: Check the annotated public ACGN tag, source tree and tagged Alloy JAR
         run: |
-          git clone --bare --depth 1 --filter=blob:none --branch v3.5 https://github.com/AlexandervonWu/ACGN.git "$RUNNER_TEMP/acgn.git"
+          git clone --bare --depth 1 --filter=blob:none --branch v3.8.3 https://github.com/AlexandervonWu/ACGN.git "$RUNNER_TEMP/acgn.git"
           /usr/bin/python3 scripts/verify_acgn_reference.py "$RUNNER_TEMP/acgn.git"

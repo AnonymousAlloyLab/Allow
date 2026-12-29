@@ -123,6 +123,13 @@ is 8080; pass `--port 8081` to choose another. Without `--show-url`, the link is
 written only to `.runtime/launch.url` with private file permissions. Stop with
 Ctrl+C. Restart after rebuilding: the worker checks the compiled build identity.
 
+The backend includes [ACGN/CanDis v3.8.3](https://github.com/AlexandervonWu/ACGN/releases/tag/v3.8.3)
+as a [canonicalization reference](backend/src/main/resources/profiles/acgn-reference.json)
+in its build identity. Allow uses its own canonicalizer and Alloy/SAT4J solver.
+When the reference changes, Allow [revalidates saved commands](spec/saved-analysis-upgrade.json)
+before analysis without modifying the saved revision. To verify the reference
+against a local ACGN checkout, run `python3 scripts/verify_acgn_reference.py /path/to/ACGN`.
+
 ### Try AI sign-in locally
 
 After building and provisioning the local SQL tools and locked AI wheels, run

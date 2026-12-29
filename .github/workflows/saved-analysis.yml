@@ -22,6 +22,7 @@ jobs:
             /deploy/linux/
             /dist/allow-iis-wsl-anonymous-20261104-r5.zip
             /formal/Allow/AiWorkspaceTokens.lean
+            /formal/Allow/AiAccounts.lean
             /gates/document/headless-preview-fixture.json
             /retrieval/
             /scripts/
@@ -44,6 +45,8 @@ jobs:
           /usr/bin/python3 -I -B deploy/linux/test_deployment.py -v \
             DeploymentTests.test_ai_configuration_requires_explicit_authority_and_closed_settings \
             DeploymentTests.test_public_ai_requires_protected_external_grants_and_forwards_path \
+            DeploymentTests.test_ai_accounts_forward_only_path_and_exclude_other_authority \
+            DeploymentTests.test_ai_account_settings_require_protected_external_file \
             PackagingTests.test_workspace_token_operator_files_are_packaged
       - name: Verify the backend and sandboxed worker
         run: |
@@ -103,6 +106,9 @@ jobs:
       - name: Check AI grant and provider pin theorem types and allowed axioms
         working-directory: formal
         run: lake env lean ../tests/formal/AiWorkspaceTokens.lean
+      - name: Check AI account, quota and consent theorems
+        working-directory: formal
+        run: lake env lean -DwarningAsError=true ../tests/formal/AiAccounts.lean
       - name: Check the annotated public ACGN tag, source tree and tagged Alloy JAR
         run: |
           git clone --bare --depth 1 --filter=blob:none --branch v3.5 https://github.com/AlexandervonWu/ACGN.git "$RUNNER_TEMP/acgn.git"

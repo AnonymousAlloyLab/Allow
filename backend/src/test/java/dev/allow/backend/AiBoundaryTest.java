@@ -89,6 +89,50 @@ class AiBoundaryTest {
         assertNull(job.view("terms").path("proposal").textValue());
     }
 
+    /** Quota applies to the first valid consent, never to preview, stale attempts or retries.
+     * @throws IOException fixture request encoding failure
+     */
+    @Test
+    void onlyFreshExactConsentReservesASend() throws IOException {
+        AiLogin login = mock(AiLogin.class);
+        AiJob job = new AiJob(new AiRequest(JsonWire.encode(create())), "launch", 60000, login);
+        assertTrue(job.ownedBy(login));
+        assertFalse(job.ownedBy(null));
+        assertFalse(job.ownedBy(mock(AiLogin.class)));
+        String first = "{\"model\":\"gpt-6.2-sol\",\"attempt\":1}";
+        job.preview(preview(job, 1, first));
+        ObjectNode consent = disclosure(job, 1, first);
+        assertThrows(AiFailure.class, new Consent(job, consent.deepCopy().put("payloadHash", "wrong")));
+        verify(login, never()).reserve();
+        job.consent(consent, "terms");
+        job.consent(consent, "terms");
+        String second = "{\"model\":\"gpt-6.2-sol\",\"attempt\":2}";
+        job.preview(preview(job, 2, second));
+        assertThrows(AiFailure.class, new Consent(job, consent));
+        verify(login, times(1)).reserve();
+        ObjectNode repair = disclosure(job, 2, second);
+        job.consent(repair, "terms");
+        job.consent(repair, "terms");
+        verify(login, times(2)).reserve();
+    }
+
+    /** An ambiguous quota commit ends the job without allowing a duplicate reservation.
+     * @throws IOException fixture request encoding failure
+     */
+    @Test
+    void uncertainReservationCannotBeRetried() throws IOException {
+        AiLogin login = mock(AiLogin.class);
+        AiJob job = new AiJob(new AiRequest(JsonWire.encode(create())), "launch", 60000, login);
+        String payload = "{\"model\":\"gpt-6.2-sol\",\"attempt\":1}";
+        job.preview(preview(job, 1, payload));
+        Consent consent = new Consent(job, disclosure(job, 1, payload));
+        doThrow(new AiFailure("UNAVAILABLE")).when(login).reserve();
+        assertThrows(AiFailure.class, consent);
+        assertTrue(job.stopped());
+        assertThrows(AiFailure.class, consent);
+        verify(login, times(1)).reserve();
+    }
+
     /** Previous-model previews cannot establish consent for the current provider identity.
      * @throws IOException fixture serialization failure
      */

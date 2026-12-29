@@ -83,7 +83,8 @@ def ai_arguments(config):
     args = ['--allow.ai.mode=' + mode]
     names = {'ai_ledger': 'ledger', 'ai_ceiling_micro_usd': 'ceiling-micro-usd',
              'ai_terms_version': 'terms-version', 'ai_tariff_version': 'tariff-version',
-             'ai_key_file': 'key-file', 'ai_grants_directory': 'grants-directory'}
+             'ai_key_file': 'key-file', 'ai_grants_directory': 'grants-directory',
+             'ai_accounts_config': 'accounts-config'}
     for key, name in names.items():
         if key in config:
             args.append('--allow.ai.' + name + '=' + str(config[key]))

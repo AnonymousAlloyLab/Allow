@@ -63,7 +63,7 @@ final class AiController {
     private AiService service(HttpServletRequest request) {
         route(request);
         PublicWorkspace workspace = PublicWorkspace.from(request);
-        return workspace == null ? service : workspace.ai(service);
+        return workspace == null ? service : workspace.ai(service, AiLogin.from(request));
     }
 
     /** Returns only authenticated nonsecret configuration.
@@ -80,7 +80,7 @@ final class AiController {
      * @throws IOException malformed body or serialization failure
      */
     @PostMapping(value = "/jobs", consumes = "application/json")
-    byte[] create(HttpServletRequest request) throws IOException { return reply("SUBMITTED", service(request).create(body(request))); }
+    byte[] create(HttpServletRequest request) throws IOException { return reply("SUBMITTED", service(request).create(AiLogin.from(request), body(request))); }
 
     /** Polls retained status without resuming graph work.
      * @param id opaque scoped UUID
@@ -90,7 +90,7 @@ final class AiController {
      */
     @GetMapping("/jobs/{id}")
     byte[] read(@PathVariable String id, HttpServletRequest request) throws IOException {
-        route(request); identifier(id); return reply("OK", service(request).read(id));
+        route(request); identifier(id); return reply("OK", service(request).read(AiLogin.from(request), id));
     }
 
     /** Approves one exact current provider payload.
@@ -102,7 +102,7 @@ final class AiController {
      */
     @PostMapping(value = "/jobs/{id}/disclosure", consumes = "application/json")
     byte[] consent(@PathVariable String id, HttpServletRequest request) throws IOException, InterruptedException {
-        identifier(id); return reply("OK", service(request).consent(id, body(request)));
+        identifier(id); return reply("OK", service(request).consent(AiLogin.from(request), id, body(request)));
     }
 
     /** Cancels publication and drains owned work.
@@ -113,7 +113,7 @@ final class AiController {
      */
     @PostMapping(value = "/jobs/{id}/cancel", consumes = "application/json")
     byte[] cancel(@PathVariable String id, HttpServletRequest request) throws IOException {
-        identifier(id); return reply("OK", service(request).cancel(id, body(request)));
+        identifier(id); return reply("OK", service(request).cancel(AiLogin.from(request), id, body(request)));
     }
 
     /** Returns a short local apply receipt after authoritative revalidation.
@@ -125,7 +125,7 @@ final class AiController {
      */
     @PostMapping(value = "/jobs/{id}/approve", consumes = "application/json")
     byte[] approve(@PathVariable String id, HttpServletRequest request) throws IOException, InterruptedException {
-        identifier(id); return reply("OK", service(request).approve(id, body(request)));
+        identifier(id); return reply("OK", service(request).approve(AiLogin.from(request), id, body(request)));
     }
 
     /** Applies private profile and exact no-query policy before every route.
@@ -136,7 +136,7 @@ final class AiController {
         if (access.anonymous()) {
             PublicWorkspace workspace = PublicWorkspace.from(request);
             if (workspace == null) throw new AiFailure("FORBIDDEN");
-            workspace.requireAi();
+            workspace.requireAi(AiLogin.from(request));
         }
         if (request.getQueryString() != null) throw new AiFailure("INVALID_REQUEST");
     }
@@ -183,7 +183,13 @@ final class AiController {
         if (failure instanceof InterruptedException) Thread.currentThread().interrupt();
         String code = failure instanceof AiFailure denied ? denied.code() : "UNAVAILABLE";
         if (failure instanceof IllegalArgumentException) code = "INVALID_REQUEST";
-        int status = code.equals("FORBIDDEN") ? 403 : code.equals("NOT_FOUND") ? 404 : code.equals("UNAVAILABLE") ? 503 : 400;
+        int status = switch (code) {
+            case "FORBIDDEN" -> 403;
+            case "NOT_FOUND" -> 404;
+            case "UNAVAILABLE" -> 503;
+            case "DAILY_LIMIT" -> 429;
+            default -> 400;
+        };
         return ResponseEntity.status(status).contentType(MediaType.APPLICATION_JSON).body(DocumentReplies.status(code));
     }
 }

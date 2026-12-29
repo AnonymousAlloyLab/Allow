@@ -31,7 +31,7 @@ async function disclosureLifecycle():Promise<void> {
   }
   vi.stubGlobal('fetch',fetcher);const session=new AssistantSession(c,publish);
   try {await session.initialize();await session.prepare('SOURCE_EDIT','intent');expect((calls[1].body as {candidate:{source:string}}).candidate.source).toBe('sig Person {}');expect(calls).toHaveLength(2);
-    await session.send();expect(calls.filter(isDisclosure)).toHaveLength(1);await vi.advanceTimersByTimeAsync(2000);expect(holder.view.job?.attempt).toBe(2);expect(calls.filter(isDisclosure)).toHaveLength(1);
+    expect(holder.view.notice).toBe('');await session.send();expect(holder.view.notice).toBe('');expect(calls.filter(isDisclosure)).toHaveLength(1);await vi.advanceTimersByTimeAsync(2000);expect(holder.view.job?.attempt).toBe(2);expect(calls.filter(isDisclosure)).toHaveLength(1);
     await session.cancel();expect(calls.some(isCancel)).toBe(true);await vi.advanceTimersByTimeAsync(10000);expect(holder.view.job?.status).toBe('CANCELLED');
   } finally {session.dispose();vi.useRealTimers();vi.unstubAllGlobals();}
 }
@@ -122,11 +122,47 @@ async function appliedBuffers():Promise<void> {
   /** Supply exact approval receipt or current job. @param path Request URL. @returns Response. */
   async function fetcher(path:RequestInfo|URL):Promise<Response> {return String(path).endsWith('/approve')?reply({receiptId:'receipt',jobId:job.id,binding:job.binding,proposalHash:'proposal',source,sourceHash,expiresAt:Date.now()+5000}):reply(job);}
   vi.stubGlobal('fetch',fetcher);const session=new AssistantSession(c,publish);
-  try {await session.prepare('SOURCE_EDIT','intent');await session.apply();expect(holder.view.job?.status).toBe('APPLIED');expect(holder.view.job?.payload).toBeNull();expect(holder.view.job?.proposal).toBeNull();expect(holder.view.job?.beforeSource).toBeNull();expect(holder.view.undo).not.toBeNull();expect(c.current.current.document.source).toBe(source);session.undo();expect(c.current.current.document.source).toBe('sig Person {}');}
+  try {await session.prepare('SOURCE_EDIT','intent');await session.apply();expect(holder.view.job?.status).toBe('APPLIED');expect(holder.view.job?.payload).toBeNull();expect(holder.view.job?.proposal).toBeNull();expect(holder.view.job?.beforeSource).toBeNull();expect(holder.view.undo).not.toBeNull();expect(c.current.current.document.source).toBe(source);session.reset();expect(holder.view.job).toBeNull();session.undo();expect(c.current.current.document.source).toBe('sig Person {}');}
   finally {session.dispose();vi.unstubAllGlobals();}
 }
 test('terminal cancellation and failure erase retained provider content',terminalBuffers);
-test('application clears network buffers while retaining intentional one-use draft undo',appliedBuffers);
+test('application clears network buffers and sign-out preserves local one-use undo',appliedBuffers);
 test('exact candidate prepare, explicit fresh repair consent, bounded polling and server cancellation',disclosureLifecycle);
 test('observed draft changes cancel server work and prevent disclosure',staleCancellation);
 test('public forbidden configuration quietly hides the assistant',publicOff);
+/** Ensure no late credential-bound response or payload survives sign-out. @returns Completion. */
+async function retiredSession():Promise<void> {
+  const holder={view:INITIAL},job=await prepared();
+  /** Retain only the latest view. @param view New state. @returns Nothing. */
+  function publish(view:AssistantState):void {holder.view=view;}
+  let release!:(value:Response)=>void;
+  /** Hold the current account's discovery response until after sign-out. @param resolve Completion callback. @returns Nothing. */
+  function hold(resolve:(value:Response)=>void):void {release=resolve;}
+  const transport=vi.fn().mockResolvedValueOnce(reply(job)).mockReturnValueOnce(new Promise<Response>(hold));
+  vi.stubGlobal('fetch',transport);
+  const session=new AssistantSession(controller(),publish);
+  try {
+    await session.prepare('SOURCE_EDIT','intent');
+    expect(holder.view.job?.payload).toBe(job.payload);
+    const pending=session.initialize();session.reset();release(reply({mode:'FIXTURE'}));
+    await pending;await session.send();
+    expect(holder.view).toEqual(INITIAL);expect(transport).toHaveBeenCalledTimes(2);
+  } finally {session.dispose();vi.unstubAllGlobals();}
+}
+/** Quota is an explicit denial, and never retries a consented send. @returns Completion. */
+async function quota():Promise<void> {
+  const holder={view:INITIAL},job=await prepared();
+  /** Keep the latest assistant state. @param view Updated state. @returns Nothing. */
+  function publish(view:AssistantState):void {holder.view=view;}
+  const denied=new Response(JSON.stringify({protocol:1,status:'DAILY_LIMIT',data:{}}),{status:429});
+  const transport=vi.fn().mockResolvedValueOnce(reply(job)).mockResolvedValueOnce(denied);
+  vi.stubGlobal('fetch',transport);
+  const session=new AssistantSession(controller(),publish);
+  try {
+    await session.prepare('SOURCE_EDIT','intent');await session.send();
+    expect(holder.view.notice).toContain('Daily AI limit reached');
+    expect(holder.view.job?.status).toBe('AWAITING_DISCLOSURE');expect(transport).toHaveBeenCalledTimes(2);
+  } finally {session.reset();session.dispose();vi.unstubAllGlobals();}
+}
+test('sign-out clears proposals and rejects a late account-bound configuration',retiredSession);
+test('a daily limit refusal leaves the preview intact without retrying disclosure',quota);

@@ -213,6 +213,13 @@ final class AnonymousSessions {
         } finally { cleanup.release(); }
     }
 
+    /** Drains an explicitly signed-out login across the bounded workspace registry.
+     * @param login revoked identity
+     */
+    void revokeAi(AiLogin login) {
+        if (login != null) for (PublicWorkspace workspace : snapshot()) workspace.revokeAi(login);
+    }
+
     /** Takes a bounded snapshot without holding the enrollment lock across SQL.
      * @return currently reserved scopes
      */

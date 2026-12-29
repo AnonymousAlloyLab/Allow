@@ -1,11 +1,25 @@
 # Current status and evidence
 
-This index describes the installed validation-context implementation and the
-checks completed through 7 November 2026. Implementation of the reviewed
+This index summarizes the latest account work and earlier implementation evidence. Implementation of the reviewed
 [performance remediation plan](performance-remediation-plan.md) is underway.
 The source tree contains the new cleanup path, a disabled JVM optimization
 profile and a disabled prestarted-worker pool. Full acceptance is still in progress. The application remains a local development system,
 with commercial release **NO_GO**.
+
+## Optional AI accounts — 29 December 2026
+
+[AI sign-in](ai-system-integration.md#sign-in-for-ai) lets visitors register,
+sign in and share a daily allowance across their own temporary workspaces.
+The [operator configuration](../deploy/README.md#ai-accounts) selects accounts
+or one-use passes. AI remains off by default. Guests retain the model editor.
+Email intake remains separate.
+
+The local fixture exercises account and workspace isolation, explicit consent,
+repair, quota exhaustion, revocation and draft-only changes through Spring,
+LangGraph, SQL routing and the Java verifier. The
+[Lean policy](../formal/Allow/AiAccounts.lean) covers abstract admission and
+accounting under stated assumptions. Production login deployment and live
+provider operation through this access method remain untested.
 
 ## AI access requests — 7 November 2026
 

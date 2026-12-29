@@ -16,6 +16,8 @@ import types
 
 ROOT = Path(__file__).absolute().parents[2]
 HELPER_SHA = '85f217246b6abeab699249f74e97abab586822678e7b573bbf5690588072dca0'
+AI_SETTINGS = frozenset({'ai_ledger', 'ai_ceiling_micro_usd', 'ai_terms_version', 'ai_tariff_version',
+                         'ai_key_file', 'ai_grants_directory', 'ai_accounts_config'})
 
 
 def digest(path):
@@ -177,7 +179,8 @@ def load_config(path):
     """Accept closed instance settings, preserving legacy private SSH configurations."""
     value = json.loads(checked_path(path, private=True).read_text(), object_pairs_hook=unique_object)
     required = {'public_origin', 'tunnel_port', 'backend_port', 'advisory_profile'}
-    if not isinstance(value, dict) or not required <= set(value) or set(value) - required - {'access_mode', 'transport', 'installation_slot', 'ai_mode', 'ai_ledger', 'ai_ceiling_micro_usd', 'ai_terms_version', 'ai_tariff_version', 'ai_key_file', 'ai_grants_directory', 'access_request_config'}:
+    optional = {'access_mode', 'transport', 'installation_slot', 'ai_mode', 'access_request_config'} | AI_SETTINGS
+    if not isinstance(value, dict) or not required <= set(value) or set(value) - required - optional:
         raise ValueError('Unexpected instance settings')
     origin = value['public_origin']
     if not isinstance(origin, str):
@@ -216,34 +219,42 @@ def load_config(path):
 
 def validate_access_request_config(value):
     """Accept only a protected external settings path, never inline intake secrets."""
-    if 'access_request_config' not in value:
-        return
-    name = value['access_request_config']
+    if 'access_request_config' in value:
+        validate_private_settings(value['access_request_config'], 'Access-request')
+
+
+def validate_private_settings(name, label):
+    """Check external settings file protection without reading its contents."""
     if not isinstance(name, str) or not name or len(name) > 1024:
-        raise ValueError('Invalid access-request configuration path')
+        raise ValueError(f'Invalid {label} configuration path')
     path = Path(name)
-    if not path.is_absolute() or str(path) != name or '..' in path.parts or path.is_relative_to(ROOT):
-        raise ValueError('Access-request settings must be outside the installation')
+    if path.anchor != '/' or str(path) != name or '..' in path.parts or path.is_relative_to(ROOT):
+        raise ValueError(f'{label} settings must be outside the installation')
     checked_path(path, private=True, regular=True)
     if not path.is_file() or stat.S_IMODE(path.stat().st_mode) != 0o600:
-        raise ValueError('Access-request settings must be a private regular file')
+        raise ValueError(f'{label} settings must be a private regular file')
     parent = checked_path(path.parent, install=True)
     if stat.S_IMODE(parent.stat().st_mode) != 0o700:
-        raise ValueError('Access-request settings require a private parent')
+        raise ValueError(f'{label} settings require a private parent')
 
 
 def validate_ai_config(value):
-    """Require explicit private opt-in or provisioned workspace grants for public AI."""
+    """Require private opt-in or exactly one public AI access method."""
     mode = value.get('ai_mode', 'OFF')
-    fields = {'ai_ledger', 'ai_ceiling_micro_usd', 'ai_terms_version', 'ai_tariff_version', 'ai_key_file', 'ai_grants_directory'}
     if mode not in ('OFF', 'FIXTURE', 'REMOTE_ASSISTED'):
         raise ValueError('Unknown AI mode')
     if mode == 'OFF':
-        if fields.intersection(value):
+        if AI_SETTINGS.intersection(value):
             raise ValueError('OFF does not accept AI settings')
         return
-    grants = value.get('ai_grants_directory')
+    if 'ai_accounts_config' in value:
+        if value['access_mode'] == 'PRIVATE' or 'ai_grants_directory' in value:
+            raise ValueError('AI accounts require temporary workspaces without pass access')
+        validate_private_settings(value['ai_accounts_config'], 'AI account')
+    elif value['access_mode'] != 'PRIVATE' and 'ai_grants_directory' not in value:
+        raise ValueError('Public AI requires AI accounts or workspace passes')
     if 'ai_grants_directory' in value:
+        grants = value['ai_grants_directory']
         if not isinstance(grants, str) or not grants or len(grants) > 1024:
             raise ValueError('Invalid AI grant directory')
         path = Path(grants)
@@ -252,8 +263,6 @@ def validate_ai_config(value):
         checked_path(path, install=True)
         if not path.is_dir() or stat.S_IMODE(path.stat().st_mode) != 0o700:
             raise ValueError('AI grant directory must be an existing private directory')
-    if value['access_mode'] != 'PRIVATE' and grants is None:
-        raise ValueError('Public AI requires an explicitly provisioned grant directory')
     ledger = value.get('ai_ledger')
     if not isinstance(ledger, str) or not Path(ledger).is_absolute() or '..' in Path(ledger).parts or Path(ledger).is_relative_to(ROOT):
         raise ValueError('AI ledger requires an absolute path')

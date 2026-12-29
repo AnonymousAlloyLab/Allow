@@ -72,24 +72,27 @@ final class AiService {
 
     /** Creates independent retained state over an already authenticated workspace.
      * @param workspace authenticated owner
+     * @param accounts whether each job carries its own account session
      * @return independent coordinator
      */
-    AiService scoped(PublicWorkspace workspace) {
-        return new AiService(configuration, workspace.queries(), runtime, workspace::requireAi);
+    AiService scoped(PublicWorkspace workspace, boolean accounts) {
+        return new AiService(configuration, workspace.queries(), runtime, accounts ? workspace::requireLive : workspace::requireAi);
     }
 
     /** Admits one bounded job or returns the retained original exact-byte retry.
+     * @param login current login or null for private and pass modes
      * @param bytes original bounded strict create bytes
      * @return scoped volatile view
      * @throws AiFailure denied or malformed boundary state
      */
-    synchronized ObjectNode create(byte[] bytes) {
+    synchronized ObjectNode create(AiLogin login, byte[] bytes) {
         authority.run();
         configuration.requireEnabled();
+        if (login != null) login.requireLive();
         AiRequest request = new AiRequest(bytes);
         prune();
         for (AiJob job : jobs.values()) {
-            if (job.requestId().equals(request.text("requestId"))) {
+            if (job.ownedBy(login) && job.requestId().equals(request.text("requestId"))) {
                 if (!job.requestHash().equals(request.hash())) throw new AiFailure("REQUEST_CONFLICT");
                 return job.view(terms());
             }
@@ -97,7 +100,7 @@ final class AiService {
         if (closed || !cleanupSafe || active != null || jobs.size() >= 3 || retainedSize() + bytes.length * 3L + 196608 > 1048576) {
             throw new AiFailure("BUSY");
         }
-        AiJob job = new AiJob(request, incarnation + ":" + configuration.binding() + ":" + runtime.policy());
+        AiJob job = new AiJob(request, incarnation + ":" + configuration.binding() + ":" + runtime.policy(), 60000, login);
         if (!GLOBAL.tryAcquire()) throw new AiFailure("BUSY");
         jobs.put(job.id(), job);
         active = job;
@@ -124,24 +127,27 @@ final class AiService {
     }
 
     /** Resolves a handle without disclosing nonexistent or foreign job details.
+     * @param login current account identity or null for legacy access
      * @param id canonical scoped opaque job
      * @return retained owned job
      * @throws AiFailure denied or malformed boundary state
      */
-    private synchronized AiJob owned(String id) {
+    private synchronized AiJob owned(AiLogin login, String id) {
         authority.run();
         configuration.requireEnabled();
         AiJob job = jobs.get(id);
-        if (job == null) throw new AiFailure("NOT_FOUND");
+        if (job == null || !job.ownedBy(login)) throw new AiFailure("NOT_FOUND");
+        job.requireLogin();
         return job;
     }
 
     /** Reads without graph side effects and invalidates observed stale authority.
+     * @param login current account identity or null for legacy access
      * @param id owned job ID
      * @return closed current view
      */
-    ObjectNode read(String id) {
-        AiJob job = owned(id);
+    ObjectNode read(AiLogin login, String id) {
+        AiJob job = owned(login, id);
         if (!job.stopped()) {
             try { current(job); }
             catch (AiFailure failure) { job.stop(failure.code().equals("EXPIRED") ? "EXPIRED" : "STALE_INPUT"); }
@@ -152,26 +158,28 @@ final class AiService {
     }
 
     /** Confirms exactly the current prepared attempt after live head checks.
+     * @param login current account identity or null for legacy access
      * @param id owned job
      * @param bytes exact disclosure JSON
      * @return current job state
      * @throws IOException unavailable authoritative head
      * @throws InterruptedException interrupted scoped read
      */
-    ObjectNode consent(String id, byte[] bytes) throws IOException, InterruptedException {
-        AiJob job = owned(id);
+    ObjectNode consent(AiLogin login, String id, byte[] bytes) throws IOException, InterruptedException {
+        AiJob job = owned(login, id);
         current(job);
         job.consent(DocumentJson.request(bytes), terms());
         return job.view(terms());
     }
 
     /** Cancels and drains owned execution before acknowledging termination.
+     * @param login current account identity or null for legacy access
      * @param id owned job
      * @param bytes closed bound cancellation
      * @return terminal view
      */
-    ObjectNode cancel(String id, byte[] bytes) {
-        AiJob job = owned(id);
+    ObjectNode cancel(AiLogin login, String id, byte[] bytes) {
+        AiJob job = owned(login, id);
         bound(job, DocumentJson.request(bytes), "binding");
         job.stop("CANCELLED");
         job.awaitDrain();
@@ -179,14 +187,15 @@ final class AiService {
     }
 
     /** Issues only a short idempotent draft receipt after ordinary fresh validation.
+     * @param login current account identity or null for legacy access
      * @param id owned job
      * @param bytes exact bound approval
      * @return local-only apply receipt
      * @throws IOException unavailable document or validation context
      * @throws InterruptedException interrupted owned validation
      */
-    ObjectNode approve(String id, byte[] bytes) throws IOException, InterruptedException {
-        AiJob job = owned(id);
+    ObjectNode approve(AiLogin login, String id, byte[] bytes) throws IOException, InterruptedException {
+        AiJob job = owned(login, id);
         JsonNode request = DocumentJson.request(bytes);
         bound(job, request, "binding", "proposalHash");
         current(job);
@@ -238,6 +247,7 @@ final class AiService {
     void current(AiJob job) throws IOException, InterruptedException {
         authority.run();
         configuration.requireEnabled();
+        job.requireLogin();
         job.remaining();
         runtime.requireReady();
         JsonNode head = queries.aiHead(job.request().text("documentId"));
@@ -247,6 +257,8 @@ final class AiService {
                 || !artifact.path("sourceHash").asText().equals(job.request().text("sourceHash"))
                 || !runtime.policy().equals(artifact.path("policyVersion").asText())
                 || !runtime.dependency().equals(artifact.path("dependencyHash").asText())) throw new AiFailure("STALE_INPUT");
+        authority.run();
+        job.requireLogin();
         job.remaining();
     }
 
@@ -399,6 +411,21 @@ final class AiService {
             synchronized (this) { cleanupSafe &= queries.cleanupSafe(); active = null; if (cleanupSafe) GLOBAL.release(); }
             job.drained();
             Thread.interrupted();
+        }
+    }
+
+    /** Cancels only jobs belonging to one retired login without holding the account monitor.
+     * @param login revoked identity
+     */
+    void revoke(AiLogin login) {
+        java.util.List<AiJob> snapshot;
+        synchronized (this) { snapshot = java.util.List.copyOf(jobs.values()); }
+        for (AiJob job : snapshot) {
+            if (job.ownedBy(login)) {
+                job.stop("CANCELLED");
+                job.awaitDrain();
+                synchronized (this) { jobs.remove(job.id()); }
+            }
         }
     }
 

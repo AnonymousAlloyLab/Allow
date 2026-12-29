@@ -40,6 +40,7 @@ final class AiConfiguration {
      * @param keyStdin explicit inherited startup pipe selection
      * @param access closed installation access mode
      * @param grants explicit public grant storage
+     * @param accounts optional account authority
      * @throws IOException unavailable protected credential
      * @throws IllegalArgumentException denied or malformed boundary state
      */
@@ -48,7 +49,7 @@ final class AiConfiguration {
             @Value("${allow.ai.ledger:}") String ledger, @Value("${allow.ai.ceiling-micro-usd:100000}") long ceiling,
             @Value("${allow.ai.terms-version:}") String terms, @Value("${allow.ai.tariff-version:}") String tariff,
             @Value("${allow.ai.key-file:}") String keyFile, @Value("${allow.ai.key-stdin:false}") boolean keyStdin,
-            AccessMode access, AiGrants grants) throws IOException {
+            AccessMode access, AiGrants grants, AiAccounts accounts) throws IOException {
         if (!Set.of("OFF", "FIXTURE", "REMOTE_ASSISTED").contains(mode)) throw new IllegalArgumentException("Unknown AI mode");
         this.mode = mode;
         this.root = directory.isBlank() ? null : Path.of(directory).toAbsolutePath().normalize();
@@ -56,7 +57,7 @@ final class AiConfiguration {
         this.ceiling = ceiling;
         this.terms = terms.isBlank() ? "fixture-v1" : terms;
         this.tariff = tariff;
-        if (!mode.equals("OFF")) validate(access, keyFile, keyStdin, grants.enabled());
+        if (!mode.equals("OFF")) validate(access, keyFile, keyStdin, grants.enabled() || (accounts != null && accounts.enabled()));
     }
 
     /** Preserves isolated private configuration construction without public grants.
@@ -73,14 +74,14 @@ final class AiConfiguration {
      */
     AiConfiguration(String mode, String directory, String ledger, long ceiling, String terms, String tariff,
                     String keyFile, boolean keyStdin, AccessMode access) throws IOException {
-        this(mode, directory, ledger, ceiling, terms, tariff, keyFile, keyStdin, access, new AiGrants("", directory));
+        this(mode, directory, ledger, ceiling, terms, tariff, keyFile, keyStdin, access, new AiGrants("", directory), null);
     }
 
     /** Checks enabled-private requirements and reads only explicitly supplied credentials.
      * @param access installation routing mode
      * @param keyFile operator credential path
      * @param keyStdin explicitly selected private pipe
-     * @param grants whether public grants are provisioned
+     * @param grants whether a temporary workspace access method is provisioned
      * @throws IOException unavailable credential source
      * @throws IllegalArgumentException denied or malformed boundary state
      */

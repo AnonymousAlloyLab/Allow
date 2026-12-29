@@ -21,6 +21,7 @@ final class AiJob {
     private final String documentId;
     private final int requestSize;
     private final String binding;
+    private final AiLogin login;
     private final long deadline;
     private final long expiresAt;
     private final CountDownLatch done = new CountDownLatch(1);
@@ -54,7 +55,17 @@ final class AiJob {
      * @param lifetimeMillis bounded private test lifetime
      * @throws IllegalArgumentException invalid longer or nonpositive lifetime
      */
-    AiJob(AiRequest request, String installation, long lifetimeMillis) {
+    AiJob(AiRequest request, String installation, long lifetimeMillis) { this(request, installation, lifetimeMillis, null); }
+
+    /** Captures the exact login rather than a reusable username or workspace-level flag.
+     * @param request immutable request bytes
+     * @param installation configuration binding
+     * @param lifetimeMillis bounded job lifetime
+     * @param login login for account mode, otherwise null
+     * @throws IllegalArgumentException invalid lifetime
+     */
+    AiJob(AiRequest request, String installation, long lifetimeMillis, AiLogin login) {
+        this.login = login;
         if (lifetimeMillis <= 0 || lifetimeMillis > 60000) throw new IllegalArgumentException("Invalid job lifetime");
         deadline = System.nanoTime() + lifetimeMillis * 1_000_000;
         expiresAt = System.currentTimeMillis() + lifetimeMillis;
@@ -65,6 +76,15 @@ final class AiJob {
         requestSize = request.size();
         binding = Hashes.text(installation + ":" + request.hash());
     }
+
+    /** Rejects cross-session access even for two logins of the same user.
+     * @param candidate session resolved on this request
+     * @return whether the exact session owns this job
+     */
+    boolean ownedBy(AiLogin candidate) { return login == candidate; }
+
+    /** Rechecks the original session on asynchronous execution and publication. */
+    void requireLogin() { if (login != null) login.requireLive(); }
 
     /** Returns opaque job identity.
      * @return canonical UUID
@@ -199,6 +219,15 @@ final class AiJob {
                 || !payloadHash.equals(data.path("payloadHash").asText()) || !terms.equals(data.path("termsVersion").asText())) {
             throw new AiFailure("STALE_INPUT");
         }
+        requireLogin();
+        if (!consented && login != null) {
+            try { login.reserve(); }
+            catch (AiFailure denied) {
+                // A failed write may have committed. Never retry that reservation on the same job.
+                if (!denied.code().equals("DAILY_LIMIT")) fail(denied.code());
+                throw denied;
+            }
+        }
         consented = true;
         notifyAll();
     }
@@ -209,6 +238,7 @@ final class AiJob {
      */
     synchronized boolean awaitConsent() throws InterruptedException {
         while (!consented) wait(remaining());
+        requireLogin();
         remaining();
         status = "GENERATING";
         return true;

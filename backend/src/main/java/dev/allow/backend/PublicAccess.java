@@ -17,6 +17,7 @@ final class PublicAccess {
     private final AccessMode mode;
     private final AnonymousSessions sessions;
     private final JobService jobs;
+    private final AiAccounts accounts;
     private final Semaphore requests = new Semaphore(8);
     private final PublicBudget traffic = new PublicBudget(40, 20, System::nanoTime);
 
@@ -24,12 +25,22 @@ final class PublicAccess {
      * @param mode closed installation profile
      * @param sessions bounded capability registry
      * @param jobs global job supervisor
+     * @param accounts optional account authority
      */
-    PublicAccess(AccessMode mode, AnonymousSessions sessions, JobService jobs) {
+    @org.springframework.beans.factory.annotation.Autowired
+    PublicAccess(AccessMode mode, AnonymousSessions sessions, JobService jobs, AiAccounts accounts) {
+        this.accounts = accounts;
         this.mode = mode;
         this.sessions = sessions;
         this.jobs = jobs;
     }
+
+    /** Preserves the pass-only isolated filter fixture.
+     * @param mode installation profile
+     * @param sessions workspace registry
+     * @param jobs global job supervisor
+     */
+    PublicAccess(AccessMode mode, AnonymousSessions sessions, JobService jobs) { this(mode, sessions, jobs, null); }
 
     /** Handles public routes only after exact path, Host and Origin validation.
      * @param request canonical current request
@@ -48,7 +59,8 @@ final class PublicAccess {
             return true;
         }
         try {
-            if (enrollment(request)) enroll(request, response, chain);
+            if (cookieOnly(request)) session(request, response, chain);
+            else if (enrollment(request)) enroll(request, response, chain);
             else guarded(request, response, chain);
         } catch (PublicFailure failure) {
             deny(response, failure.status(), failure.category());
@@ -65,6 +77,33 @@ final class PublicAccess {
     private boolean bootstrapConfig(HttpServletRequest request) {
         return request.getMethod().equals("GET") && request.getRequestURI().equals("/api/public/config")
                 && request.getQueryString() == null;
+    }
+
+    /** Allows only sign-in visibility and revocation after the workspace expires.
+     * @param request canonical validated request
+     * @return whether only the browser cookie is needed
+     */
+    private boolean cookieOnly(HttpServletRequest request) {
+        if (request.getHeader("Authorization") != null || request.getQueryString() != null) return false;
+        String path = request.getRequestURI();
+        return (request.getMethod().equals("GET") && path.equals("/api/ai/v1/account/session"))
+                || (request.getMethod().equals("POST") && path.equals("/api/ai/v1/account/logout"));
+    }
+
+    /** Bounds standalone cookie operations separately from allocating a workspace.
+     * @param request exact request
+     * @param response original response
+     * @param chain account controller dispatch
+     * @throws IOException disconnected output
+     * @throws ServletException controller failure
+     * @throws PublicFailure invalid origin or exhausted capacity
+     */
+    private void session(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
+            throws IOException, ServletException {
+        if (request.getMethod().equals("POST") && !single(request, "Origin")) throw new PublicFailure(403, "FORBIDDEN");
+        if (!traffic.take() || !requests.tryAcquire()) throw new PublicFailure(429, "REQUEST_CAPACITY");
+        try { chain.doFilter(request, response); }
+        finally { requests.release(); }
     }
 
     /** Identifies the single anonymous allocation route.
@@ -116,18 +155,31 @@ final class PublicAccess {
         if (!single(request, "Authorization")) throw new PublicFailure(401, "SESSION_EXPIRED");
         PublicWorkspace workspace = sessions.resolve(request.getHeader("Authorization"));
         if (!traffic.take() || !requests.tryAcquire()) throw new PublicFailure(429, "REQUEST_CAPACITY");
-        boolean costly = request.getMethod().equals("POST");
+        // Account actions have their own throttle and never occupy a document validator.
+        boolean costly = request.getMethod().equals("POST") && !accountRoute(request.getRequestURI());
         boolean entered = false;
         try {
             entered = workspace.enter(costly, jobs);
             if (!entered) throw new PublicFailure(workspace.live() ? 429 : 401,
                     workspace.live() ? "REQUEST_CAPACITY" : "SESSION_EXPIRED");
             workspace.attach(request);
+            authorizeAi(request);
             publish(request, response, chain, workspace);
         } finally {
             if (entered) workspace.leave(costly);
             requests.release();
         }
+    }
+
+    /** Requires a live login on every account-backed AI call, independently of workspace ownership.
+     * @param request bearer-authenticated request
+     * @throws PublicFailure missing login or same-origin header
+     */
+    private void authorizeAi(HttpServletRequest request) {
+        if (accounts == null || !accounts.enabled() || !aiRoute(request.getRequestURI())) return;
+        if (request.getMethod().equals("POST") && !single(request, "Origin")) throw new PublicFailure(403, "FORBIDDEN");
+        try { accounts.authorize(request); }
+        catch (AiFailure denied) { throw new PublicFailure(403, "FORBIDDEN"); }
     }
 
     /** Exposes only document/job APIs and the caller's lifecycle metadata in public mode.
@@ -136,8 +188,16 @@ final class PublicAccess {
      */
     private boolean allowedRoute(String path) {
         return path.equals("/api/config") || path.equals("/api/jobs") || path.startsWith("/api/jobs/")
-                || aiRoute(path) || documentRoute(path)
+                || aiRoute(path) || accountRoute(path) || documentRoute(path)
                 || path.equals("/api/public/workspaces/current");
+    }
+
+    /** Separates account maintenance from work that uses the document validator.
+     * @param path canonical servlet path
+     * @return whether this is an exact scoped account endpoint
+     */
+    private boolean accountRoute(String path) {
+        return path.matches("/api/ai/v1/account(?:/(?:login|logout|register))?");
     }
 
     /** Enumerates only the installed AI routes, each independently entitlement gated.
@@ -179,7 +239,7 @@ final class PublicAccess {
                 && request.getRequestURI().equals("/api/public/workspaces/current") && staged.getStatus() == 204;
         if (!workspace.live() && !ended) throw new PublicFailure(401, "SESSION_EXPIRED");
         if (aiRoute(request.getRequestURI())) {
-            try { workspace.requireAi(); }
+            try { workspace.requireAi(AiLogin.from(request)); }
             catch (AiFailure denied) { throw new PublicFailure(403, "FORBIDDEN"); }
         }
         staged.copyBodyToResponse();

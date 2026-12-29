@@ -15,6 +15,9 @@ including predicate selection from two local model files. The larger canvas uses
 semantic colors while retaining keyboard controls and explicit model saving.
 [Oracle parity](docs/oracle-parity.md) adds automatically refreshed bounded
 match/difference frames against an uploaded reference predicate.
+[AI accounts](docs/ai-system-integration.md#sign-in-for-ai) let guests sign in
+or register from the workbench to explain models and propose edits. Operators
+can select account access with a daily allowance or keep one-use passes.
 [AI access requests](docs/ai-access-request.md) provide a separate form with email
 verification and isolated reCAPTCHA; intake remains disabled until provisioned.
 The [Windows/WSL deployment candidate](docs/wsl-anonymous-deployment.md) targets
@@ -120,6 +123,15 @@ is 8080; pass `--port 8081` to choose another. Without `--show-url`, the link is
 written only to `.runtime/launch.url` with private file permissions. Stop with
 Ctrl+C. Restart after rebuilding: the worker checks the compiled build identity.
 
+### Try AI sign-in locally
+
+After building and provisioning the local SQL tools and locked AI wheels, run
+`/usr/bin/python3 -B scripts/ci_ai_workspace_http.py --preview-accounts`.
+Open the printed loopback URL, start a temporary workspace and select **Sign in
+for AI → Create account**. Use a disposable password and answer **3**. This
+[isolated preview](docs/ai-system-integration.md#local-account-preview) runs the
+real editor and verifier with a deterministic AI fixture. Ctrl+C removes its data.
+
 ## Available now
 
 - Create documents and edit signatures, fields, predicate parameters, facts,
@@ -169,8 +181,10 @@ bounded real-corpus pilot, learned-adapter evaluation and remaining gates.
 The [AI assistant](docs/ai-system-integration.md) connects Spring, React
 and the tested LangGraph component. Users review anonymous payloads, approve each
 attempt, inspect independently checked proposals and explicitly apply/undo a local
-draft edit. Save remains separate. AI defaults to OFF. Operators can issue expiring passes for individual
-temporary workspaces. Users enter them at [/activate-ai](docs/ai-system-integration.md#temporary-workspace-access). New remote operations pin GPT-6.2 Sol and implicit
+draft edit. Save remains separate. AI defaults to OFF. For temporary workspaces, operators
+can [enable accounts](deploy/README.md#ai-accounts) or issue expiring passes
+redeemable at [/activate-ai](docs/ai-system-integration.md#temporary-workspace-access).
+New remote operations pin GPT-6.2 Sol and implicit
 30-minute caching under the [active provider amendment](spec/ai-workspace-tokens.json).
 The local pilot verified a live GPT-6.2 Sol edit on its first attempt and
 presented it for review. The [integration guide](docs/ai-system-integration.md#acceptance-and-reproduction)

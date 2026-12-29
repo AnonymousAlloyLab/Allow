@@ -84,9 +84,11 @@ gates. Public hosting does not establish redistribution rights.
 ## Optional AI runtime
 
 AI is `OFF` in generated configurations, and OFF does not require the optional
-runtime or a provider credential. Anonymous installations require an explicitly
-provisioned external grant directory to enable AI. AI remains subject to the integration release and consent gates; this
-archive does not establish native IIS/WSL acceptance or a commercial launch.
+runtime or a provider credential. For AI on an `ANONYMOUS` installation, choose
+exactly one access method, either **AI accounts** or **one-use workspace passes**.
+Existing installations can keep their current settings. AI remains subject to
+the integration release and consent gates. Native IIS/WSL acceptance and
+commercial launch remain open.
 
 For an authorized pilot, prepare a private offline wheelhouse containing
 the exact Python 3.12 wheels in `retrieval/requirements-ai.lock`. The installer
@@ -119,10 +121,70 @@ investigate it rather than deleting accounting state. Turning AI OFF requires no
 AI runtime. Installation paths, the external journal and its lifetime ceiling
 remain operator-controlled; no HTTP request can select or reset them.
 
-For optional token access in an `ANONYMOUS` installation, add
+### AI accounts
+
+To let visitors create accounts and sign in for AI, add
+`"ai_accounts_config": "/var/lib/allow-ai/login.json"` to the enabled
+`ANONYMOUS` instance. Omit `ai_grants_directory`. The login setting is
+unavailable in `PRIVATE` and when AI is `OFF`. The separate
+`access_request_config` controls email intake only.
+
+Create a service-owned directory outside the installation and the IIS web root
+with mode `0700`, for example `/var/lib/allow-ai`. Inside it, create a dedicated
+`accounts` directory with mode `0700` and a sibling `login.json` file with mode
+`0600`, both owned by the service account. Use trusted, unlinked paths. The
+launcher passes only the settings path to Spring. Spring validates the file and
+the storage directory at startup. Replace the example question and answer
+before enabling registration.
+
+```json
+{
+  "directory": "/var/lib/allow-ai/accounts",
+  "question": "What is the workshop registration word?",
+  "answers": ["replace-with-your-own-answer"],
+  "dailyLimit": 20
+}
+```
+
+Registration signs the user in. Each account shares one daily allowance across
+sessions and workspaces. Each authorized send, including a repair or failed
+provider call, counts against it until midnight UTC. The installation's lifetime
+ceiling still applies. Signing in grants AI access only. Workspace expiry and
+document isolation remain unchanged.
+
+The settings file accepts a question of up to 512 characters, 1–32 answers of
+up to 256 characters each and a positive integer daily limit. Preserve the
+account directory on a local filesystem supporting file locks, atomic rename
+and directory sync. One backend owns the store. Each owner-only record holds a
+lowercase username, a random salt, a PBKDF2-HMAC-SHA256 verifier with 600,000
+iterations, the last usage day and its count. See the
+[OWASP password storage guidance](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html#pbkdf2).
+Keep the directory dedicated to
+these records and separate from the settings, ledger, credential and intake queue.
+
+The HTTPS profile issues a host-only `__Host-allow-ai` cookie with `Secure`,
+`HttpOnly` and `SameSite=Strict`. Server-side login digests and attempt limits
+are in memory. Restarting invalidates logins and resets those attempt limits.
+See the [OWASP session cookie guidance](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html#cookies).
+The service admits up to eight login or registration attempts per normalized
+username and 30 across the installation in a rolling ten-minute window. These
+conservative limits can restrict access for other users. Configure independent
+edge rate limiting for a public deployment.
+
+Use `FIXTURE` first. Check that visitors can edit as guests, create an account,
+sign out and sign back in through the workbench. Verify that the HTTPS proxy
+preserves cookies and the original Origin header. Keep credentials, cookies and
+request bodies out of logs, and protect the account directory and its backups
+during upgrades. A shared question can be guessed or shared. Limit registrations
+at the proxy and set provider spending limits before public use.
+
+### One-use workspace passes
+
+For token access in an `ANONYMOUS` installation, add
 `"ai_grants_directory": "/absolute/external/private/grants"` alongside the enabled
-AI settings above. Create that directory first as the service account, with mode
-0700, outside the installation and beneath protected, unlinked ancestors. The
+AI settings above and omit `ai_accounts_config`. Create that directory first
+as the service account, with mode 0700, outside the installation and beneath
+protected, unlinked ancestors. The
 service forwards its path as `allow.ai.grants-directory`; it never puts token
 contents in startup arguments. The directory is optional for private installs
 and forbidden when AI is OFF. Existing instance configurations need no changes.

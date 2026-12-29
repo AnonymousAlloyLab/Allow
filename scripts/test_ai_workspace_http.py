@@ -27,11 +27,17 @@ class PublicClient:
             raise ValueError('An explicit loopback HTTP backend is required')
         self.base, self.origin, self.token = base, origin, token
         self.jobs = []
+        self.cookie = None
+        self.set_cookies = []
 
     def raw(self, path, body=None, method=None, origin=None):
-        headers = {'Origin': self.origin if origin is None else origin, 'Content-Type': 'application/json'}
+        headers = {'Content-Type': 'application/json'}
+        if origin is not False:
+            headers['Origin'] = self.origin if origin is None else origin
         if self.token:
             headers['Authorization'] = 'Bearer ' + self.token
+        if self.cookie:
+            headers['Cookie'] = self.cookie
         data = None if body is None else json.dumps(body).encode()
         request = urllib.request.Request(self.base + path, data=data, headers=headers, method=method)
         try:
@@ -39,6 +45,7 @@ class PublicClient:
         except urllib.error.HTTPError as error:
             response = error
         with response:
+            self.set_cookies = response.headers.get_all('Set-Cookie', [])
             raw = response.read(1048577)
             return response.status, json.loads(raw) if raw else {}
 

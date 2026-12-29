@@ -120,7 +120,7 @@ class DeploymentTests(unittest.TestCase):
             self.f.trust.load_config(path)
 
     def test_public_ai_requires_protected_external_grants_and_forwards_path(self):
-        """Only a provisioned private external directory enables public AI settings."""
+        """Pass access requires a provisioned private external directory."""
         with tempfile.TemporaryDirectory() as directory:
             grants = Path(directory) / 'grants'
             grants.mkdir(mode=0o700)
@@ -142,6 +142,53 @@ class DeploymentTests(unittest.TestCase):
                     self.f.trust.load_config(self.f.config(**{**settings, 'ai_grants_directory': invalid}))
             with self.assertRaises(ValueError):
                 self.f.trust.load_config(self.f.config(ai_grants_directory=str(grants)))
+
+    def test_ai_accounts_forward_only_path_and_exclude_other_authority(self):
+        """Accounts explicitly authorize public AI without mixing in private or pass access."""
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'login.json'
+            path.write_text('{"answers":["inert-test-answer"]}')
+            path.chmod(0o600)
+            settings = dict(access_mode='ANONYMOUS', ai_mode='FIXTURE',
+                            ai_ledger='/tmp/ai-ledger', ai_accounts_config=str(path))
+            config = self.f.trust.load_config(self.f.config(**settings))
+            command = self.f.service.command(config, self.f.root)
+            self.assertIn('--allow.ai.accounts-config=' + str(path), command)
+            self.assertNotIn('inert-test-answer', ' '.join(command))
+            self.assertFalse(any(item.startswith('--allow.ai.grants-directory=') for item in command))
+            for override in ({'access_mode': 'PRIVATE'}, {'ai_grants_directory': directory}):
+                with self.subTest(override=override), self.assertRaises(ValueError):
+                    self.f.trust.load_config(self.f.config(**(settings | override)))
+            with self.assertRaises(ValueError):
+                self.f.trust.load_config(self.f.config(access_mode='ANONYMOUS', ai_accounts_config=str(path)))
+
+    def test_ai_account_settings_require_protected_external_file(self):
+        """Reject unsafe account settings before they can reach Spring."""
+        def load(name):
+            self.f.trust.load_config(self.f.config(access_mode='ANONYMOUS', ai_mode='FIXTURE',
+                                                  ai_ledger='/tmp/ai-ledger', ai_accounts_config=name))
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'login.json'
+            path.write_text('{}')
+            path.chmod(0o600)
+            link = Path(directory) / 'link'
+            link.symlink_to(path)
+            internal = self.f.write('login.json', b'{}', 0o600)
+            for invalid in (None, {}, '', 'login.json', directory, str(internal), '/' + str(internal),
+                            str(path.with_name('missing')), str(link), directory + '/../login.json'):
+                with self.subTest(path=invalid), self.assertRaises(ValueError):
+                    load(invalid)
+            link.unlink()
+            link.hardlink_to(path)
+            with self.assertRaises(ValueError):
+                load(str(path))
+            link.unlink()
+            for file_mode, folder_mode in ((0o644, 0o700), (0o600, 0o755)):
+                path.chmod(file_mode)
+                path.parent.chmod(folder_mode)
+                with self.assertRaises(ValueError):
+                    load(str(path))
 
     def setUp(self):
         """Allocate an independent manifest-complete fixture."""
@@ -418,7 +465,7 @@ class PackagingTests(unittest.TestCase):
     def test_workspace_token_operator_files_are_packaged(self):
         """The operator issuer ships alongside its grant contract and formal model."""
         for name in ('scripts/issue_ai_tokens.py', 'spec/ai-workspace-tokens.json',
-                     'formal/Allow/AiWorkspaceTokens.lean'):
+                     'formal/Allow/AiWorkspaceTokens.lean', 'spec/ai-accounts.json', 'formal/Allow/AiAccounts.lean'):
             with self.subTest(name=name):
                 self.assertIn(name, package.FIXED)
                 self.assertTrue((REPO / name).is_file())
@@ -447,7 +494,7 @@ class PackagingTests(unittest.TestCase):
                     self.assertEqual(manifest['access_modes'], ['PRIVATE', 'ANONYMOUS'])
                     self.assertEqual(manifest['ai_default'], 'OFF')
                     self.assertIs(manifest['ai_requires_operator_opt_in'], True)
-                    self.assertIs(manifest['anonymous_ai_requires_workspace_grant'], True)
+                    self.assertEqual(manifest['anonymous_ai_access_methods'], ['WORKSPACE_PASS', 'ACCOUNT'])
                     self.assertEqual(manifest['native_target_acceptance'], 'OPEN')
                     self.assertIn('Private-transfer', manifest['scope'])
                     self.assertEqual(manifest['files']['app.py'], hashlib.sha256(source.read_bytes()).hexdigest())

@@ -101,14 +101,39 @@ final class PublicWorkspace {
         if (!live() || aiExpiry <= System.currentTimeMillis() / 1000 || clock.getAsLong() - aiDeadline >= 0) throw new AiFailure("FORBIDDEN");
     }
 
+    /** Rechecks the independent document workspace capability.
+     * @throws AiFailure expired or retired owner
+     */
+    synchronized void requireLive() {
+        if (!live()) throw new AiFailure("FORBIDDEN");
+    }
+
+    /** Requires either the consumed pass or the exact request's verified login.
+     * @param login authenticated session, null for the pass profile
+     */
+    synchronized void requireAi(AiLogin login) {
+        if (login == null) requireAi();
+        else { requireLive(); login.requireLive(); }
+    }
+
     /** Resolves a coordinator bound to this exact workspace object and scoped queries.
      * @param prototype trusted installation coordinator
+     * @param login exact authenticated account or null for pass access
      * @return workspace coordinator
      */
-    synchronized AiService ai(AiService prototype) {
-        requireAi();
-        if (ai == null) ai = prototype.scoped(this);
+    synchronized AiService ai(AiService prototype, AiLogin login) {
+        requireAi(login);
+        if (ai == null) ai = prototype.scoped(this, login != null);
         return ai;
+    }
+
+    /** Retires the login's jobs while keeping every document accessible.
+     * @param login revoked identity
+     */
+    void revokeAi(AiLogin login) {
+        AiService service;
+        synchronized (this) { service = ai; }
+        if (service != null) service.revoke(login);
     }
 
     /** Drains only this workspace's AI before manual work without holding its monitor.

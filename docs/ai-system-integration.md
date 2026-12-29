@@ -2,8 +2,8 @@
 
 Allow now connects the React assistant to Spring and the existing LangGraph
 workflow. The first integration supports complete models in the block grammar,
-source proposals and explanations. AI defaults to `OFF`. An operator can enable
-a private installation or issue passes to individual temporary workspaces.
+source proposals and explanations. AI defaults to `OFF`. Operators can enable a private installation or
+choose accounts or one-use passes for temporary workspaces.
 RAG and partial-slot completion remain separate work.
 
 The [JSON supplement](../spec/ai-system-integration.json) received six exact-hash
@@ -15,9 +15,86 @@ The [active provider amendment](../spec/ai-workspace-tokens.json) and its
 provider identities for new operations. Original review records and council
 identities remain unchanged.
 
+## Sign in for AI
+
+On an account-enabled installation, start a temporary workspace. The editor
+works as a guest. Choose **Sign in for AI** in the workbench header. Select
+**Create account** for first use, enter a username and password and answer the
+site’s registration question. Registration signs you in immediately. There is
+no email requirement or self-service password reset. Email access requests
+remain a separate operator review process.
+
+Usernames contain 3–32 ASCII letters, digits, periods, underscores or hyphens,
+start with a letter or digit and are stored in lowercase. Passwords contain
+15–128 characters and are checked exactly. Answers ignore surrounding
+whitespace and case. Open or create a model and select **Model assistant**.
+Choose **Explain model** or **Propose source edit** and review each payload.
+
+Your remaining sends appear in the header. All sessions and temporary workspaces
+for the same account share the daily allowance. Preparing a payload costs no
+sends. Approving it reserves one send before dispatch, even if generation fails.
+A repair needs a fresh approval and a second send. Duplicate approval of the
+same attempt consumes no additional quota. The allowance resets at midnight UTC.
+The installation’s lifetime spending limit can stop calls earlier.
+
+AI sign-in lasts up to 12 hours in this browser. Workspaces expire independently
+after 30 minutes. Signing in never restores another workspace’s documents.
+**Sign out** revokes this browser session across tabs and cancels its pending
+jobs. Local draft edits and their undo remain available. If you end the
+workspace first, select **Sign out of AI** on the landing screen. Other browser
+sessions remain signed in. A server restart ends all logins and retains the
+account records and daily counts.
+
+### Local account preview
+
+The offline preview uses `frontend/dist`, `backend/target`, the existing
+`.tools/retrieval/postgres` and `.tools/retrieval-venv` installations, and the
+Python 3.12 wheels matching `retrieval/requirements-ai.lock` in
+`.tools/retrieval/wheels312`. Pass `--wheelhouse`, `--postgres-prefix` or
+`--python` for other locations. Build the checkout before starting.
+
+```bash
+/usr/bin/python3 -B scripts/ci_ai_workspace_http.py --preview-accounts
+```
+
+Open the printed URL, register with a disposable password and answer **3**.
+Try a complete supported model, for example the following source.
+
+```alloy
+sig Node {}
+pred present { some Node }
+run present for 3 but 4 Int, 3 seq
+```
+
+Save it and request a source edit. The fixture intentionally fails verification
+once, then returns the original model after approval of the repair. This uses
+both demo sends. No external provider is contacted. The preview uses a separate
+temporary database, account store and ledger. Ctrl+C shuts it down and removes
+those files. Use a trusted workstation because loopback cookies can be sent to
+other services on the same host even when their ports differ.
+
+### Enabling accounts
+
+Follow the [operator instructions](../deploy/README.md#ai-accounts) to provision
+the protected account directory and settings file. The Spring setting is
+`allow.ai.accounts-config`. Choose either this file or a grant directory on an
+enabled temporary-workspace installation. Leave both unset when AI is OFF.
+Account settings are rejected for PRIVATE launches. The existing provider
+credential, verification rules and lifetime journal stay server-side.
+
+The [account supplement](../spec/ai-accounts.json) and
+[Lean model](../formal/Allow/AiAccounts.lean) describe the access and quota
+rules. The model assumes authenticated identities, trusted time and atomic
+storage. Runtime checks are separate. Run the offline HTTP tests, including
+the one-use pass regression, with the same prerequisites as the preview.
+
+```bash
+/usr/bin/python3 -B scripts/ci_ai_workspace_http.py --report /tmp/allow-ai-http.json
+```
+
 ## Temporary workspace access
 
-Open `/activate-ai` on the same origin as the workbench. Resume this tab’s
+For installations using one-use passes, open `/activate-ai` on the same origin as the workbench. Resume this tab’s
 workspace or select **Start temporary workspace**, enter one Allow AI token,
 then select **Activate and open workbench**. Create or open a saved model to
 see **Model assistant**. If the connection drops during activation, revisit the
@@ -45,7 +122,7 @@ workspace rules. [Deployment configuration](../deploy/README.md#optional-ai-runt
 
 ## Using the assistant
 
-Open a saved model in your activated workspace or AI-enabled private installation. Enter an intent and
+Open a saved model after signing in, redeeming a pass or launching an AI-enabled private installation. Enter an intent and
 choose **Prepare payload**. Spring validates the current draft, replaces its
 declaration and binder names with anonymous slots, and presents the exact request
 that would be sent. Comments and display names are excluded from model context;
@@ -113,7 +190,15 @@ conflicting assistant work without opening a second validator lane.
 
 ## API and implementation map
 
-Authenticated private routes live under `/api/ai/v1`: `GET /config`, `POST /jobs`,
+Account routes use `/api/ai/v1/account`. GET returns account availability
+and the current login’s usage. POST `/register`, `/login` and `/logout` take
+same-origin JSON. Only GET `/session` (one `signedIn` boolean) and POST
+`/logout` (empty object) can work without a workspace bearer. An AI job
+requires both the live workspace and its original login on account-enabled
+installations. A missing login yields 403 and a depleted daily quota yields
+429 with `DAILY_LIMIT`. Only workspace expiry yields 401.
+
+Authenticated assistant routes under `/api/ai/v1` include `GET /config`, `POST /jobs`,
 `GET /jobs/{id}`, and `POST /jobs/{id}/disclosure`, `/cancel`, `/approve`.
 Closed input fields are specified in the JSON contract. The job view additionally
 includes `beforeSource`, the checked source for the exact submitted candidate, so

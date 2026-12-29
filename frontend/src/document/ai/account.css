@@ -1,0 +1,27 @@
+.app-meta,.ai-identity,.ai-actions{flex-wrap:wrap}
+.ai-identity,.ai-actions,.ai-dialog header{display:flex;align-items:center;gap:10px}
+.ai-login,.ai-identity button{background:var(--brand-soft);color:var(--brand-strong);border-color:transparent}
+.ai-login:focus-visible,.ai-identity button:focus-visible{outline-color:white}
+.ai-identity{min-width:0;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.ai-identity strong{color:white}
+.ai-jump{display:none}
+.allow-app:has(#model-assistant) .ai-jump{display:inline}
+#model-assistant{scroll-margin-top:16px}
+.ai-identity [role=alert]{max-width:30ch;color:var(--warn-soft)}
+.ai-dialog{width:min(420px,calc(100vw - 32px));padding:22px 24px;border:none;border-radius:var(--radius-l);background:var(--surface);color:var(--ink);font-size:14px;box-shadow:var(--shadow-2);overflow-wrap:anywhere}
+.ai-dialog::backdrop{background:rgba(10,30,21,.5)}
+.ai-dialog header{justify-content:space-between}
+.ai-dialog h2{margin:0;font-size:20px;letter-spacing:-.02em}
+.ai-dialog header button{font-size:21px;padding:2px 9px}
+.ai-dialog p{margin:8px 0 0;color:var(--ink-2)}
+.ai-dialog fieldset{padding:0;margin:0;min-width:0;border:none}
+.ai-dialog label{display:grid;gap:5px;margin-top:16px;font-size:13px;font-weight:600}
+.ai-dialog input{min-width:0;width:100%;font-size:16px;font-weight:400;padding:7px 10px;border:1px solid var(--line-strong);border-radius:var(--radius-s)}
+.ai-dialog small,.ai-dialog .ai-footnote{display:block;color:var(--ink-3);font-size:12px;margin-top:4px}
+.ai-dialog .ai-footnote{padding-top:14px;margin-top:18px;border-top:1px solid var(--line)}
+.ai-dialog [role=alert]{color:var(--bad);margin-top:14px}
+.ai-actions{margin-top:20px}
+.ai-actions button{min-height:38px}
+.ai-actions .primary{flex:1 1 auto}
+.public-session .ai-sign-out{background:var(--surface);color:var(--brand-strong)}
+.public-session .ai-sign-out:disabled{cursor:wait;opacity:.7}

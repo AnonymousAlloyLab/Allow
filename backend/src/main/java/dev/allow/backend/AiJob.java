@@ -5,6 +5,8 @@ import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import dev.allow.document.AnonymousModel;
 import dev.allow.worker.Hashes;
+import dev.allow.worker.JsonWire;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
@@ -19,6 +21,7 @@ final class AiJob {
     private final String documentId;
     private final int requestSize;
     private final String binding;
+    private final AiLogin login;
     private final long deadline;
     private final long expiresAt;
     private final CountDownLatch done = new CountDownLatch(1);
@@ -52,7 +55,17 @@ final class AiJob {
      * @param lifetimeMillis bounded private test lifetime
      * @throws IllegalArgumentException invalid longer or nonpositive lifetime
      */
-    AiJob(AiRequest request, String installation, long lifetimeMillis) {
+    AiJob(AiRequest request, String installation, long lifetimeMillis) { this(request, installation, lifetimeMillis, null); }
+
+    /** Captures the exact login rather than a reusable username or workspace-level flag.
+     * @param request immutable request bytes
+     * @param installation configuration binding
+     * @param lifetimeMillis bounded job lifetime
+     * @param login login for account mode, otherwise null
+     * @throws IllegalArgumentException invalid lifetime
+     */
+    AiJob(AiRequest request, String installation, long lifetimeMillis, AiLogin login) {
+        this.login = login;
         if (lifetimeMillis <= 0 || lifetimeMillis > 60000) throw new IllegalArgumentException("Invalid job lifetime");
         deadline = System.nanoTime() + lifetimeMillis * 1_000_000;
         expiresAt = System.currentTimeMillis() + lifetimeMillis;
@@ -63,6 +76,15 @@ final class AiJob {
         requestSize = request.size();
         binding = Hashes.text(installation + ":" + request.hash());
     }
+
+    /** Rejects cross-session access even for two logins of the same user.
+     * @param candidate session resolved on this request
+     * @return whether the exact session owns this job
+     */
+    boolean ownedBy(AiLogin candidate) { return login == candidate; }
+
+    /** Rechecks the original session on asynchronous execution and publication. */
+    void requireLogin() { if (login != null) login.requireLive(); }
 
     /** Returns opaque job identity.
      * @return canonical UUID
@@ -158,16 +180,30 @@ final class AiJob {
         DocumentJson.fields(data, "binding", "attempt", "payload", "payloadHash", "model");
         int next = data.path("attempt").intValue();
         if (!data.path("attempt").isInt() || next != attempt + 1 || next > 2
-                || !binding.equals(data.path("binding").asText()) || !data.path("model").asText().equals("gpt-6.1-sol")
+                || !binding.equals(data.path("binding").asText()) || !data.path("model").asText().equals(AiConfiguration.model())
                 || !data.path("payload").isTextual()) throw new AiFailure("IPC_INVALID");
         String exact = data.path("payload").textValue();
         if (exact.length() > 4096 || !StandardCharsets.US_ASCII.newEncoder().canEncode(exact)
-                || !Hashes.text(exact).equals(data.path("payloadHash").asText())) throw new AiFailure("IPC_INVALID");
+                || !Hashes.text(exact).equals(data.path("payloadHash").asText()) || !pinnedPayload(exact)) throw new AiFailure("IPC_INVALID");
         payload = exact;
         payloadHash = Hashes.text(exact);
         attempt = next;
         consented = false;
         status = "AWAITING_DISCLOSURE";
+    }
+
+    /** Checks the model inside the exact strict JSON bytes being disclosed.
+     * @param exact ASCII provider request
+     * @return whether the request names the current model exactly
+     */
+    private boolean pinnedPayload(String exact) {
+        try {
+            JsonNode request = JsonWire.decode(exact.getBytes(StandardCharsets.US_ASCII), JsonNode.class);
+            return request != null && request.isObject() && request.path("model").isTextual()
+                    && AiConfiguration.model().equals(request.path("model").textValue());
+        } catch (IOException invalid) {
+            return false;
+        }
     }
 
     /** Confirms only the current exact disclosed bytes; duplicate confirmation is inert.
@@ -183,6 +219,15 @@ final class AiJob {
                 || !payloadHash.equals(data.path("payloadHash").asText()) || !terms.equals(data.path("termsVersion").asText())) {
             throw new AiFailure("STALE_INPUT");
         }
+        requireLogin();
+        if (!consented && login != null) {
+            try { login.reserve(); }
+            catch (AiFailure denied) {
+                // A failed write may have committed. Never retry that reservation on the same job.
+                if (!denied.code().equals("DAILY_LIMIT")) fail(denied.code());
+                throw denied;
+            }
+        }
         consented = true;
         notifyAll();
     }
@@ -193,6 +238,7 @@ final class AiJob {
      */
     synchronized boolean awaitConsent() throws InterruptedException {
         while (!consented) wait(remaining());
+        requireLogin();
         remaining();
         status = "GENERATING";
         return true;
@@ -354,7 +400,7 @@ final class AiJob {
         if (expired()) stop("EXPIRED");
         ObjectNode result = JsonNodeFactory.instance.objectNode().put("id", id).put("status", status).put("binding", binding)
                 .put("expiresAt", expiresAt).put("attempt", attempt).put("payload", stopped ? null : payload).put("payloadHash", stopped ? null : payloadHash)
-                .put("model", "gpt-6.1-sol").put("termsVersion", terms).put("code", code).put("beforeSource", stopped ? null : beforeSource);
+                .put("model", AiConfiguration.model()).put("termsVersion", terms).put("code", code).put("beforeSource", stopped ? null : beforeSource);
         result.set("proposal", stopped || proposal == null ? JsonNodeFactory.instance.nullNode() : proposal.deepCopy());
         return result;
     }

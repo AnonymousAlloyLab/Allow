@@ -1,7 +1,7 @@
 import {captureBlock,libraryLimit,type SavedBlock} from './document/blockLibrary';
 import {insertSavedBlock} from './document/controller';
 import {BlockComparisonPanel} from './document/BlockComparisonPanel';
-import {useEffect,useRef,useState,type ReactNode} from 'react';
+import {useContext,useEffect,useRef,useState,type ReactNode} from 'react';
 import {initialState} from './document/state';
 import type {Controller,ViewState} from './document/controller';
 import {contentSnapshot} from './document/gesture';
@@ -16,6 +16,7 @@ import {AcceptedAnalysisPanel} from './document/AcceptedAnalysisPanel';
 import {checkModule} from './document/model';
 import {useAdvisory} from './document/useAdvisory';
 import {AssistantPanel} from './document/ai/AssistantPanel';
+import {AccountContext} from './document/ai/account';
 import {useOracleParity} from './document/useOracleParity';
 import {BlockComparisonResults} from './document/BlockComparisonResults';
 import {OracleParityPanel} from './document/OracleParityPanel';
@@ -43,7 +44,9 @@ export function DocumentWorkbench(props:{token:string;online?:boolean}) {
 }
 /** Explain the three-step workflow before any model is open. @returns Orientation panel. */
 function WelcomePanel() {
+  const account=useContext(AccountContext);
   return <section className="welcome" aria-label="Getting started"><h2>Start modeling</h2><p>Allow is a visual editor for Alloy. Every block you place is explicit Alloy source that you can read, edit and run.</p>
+    {typeof account==='object'&&account?.username&&<p>Open or create a model to use the <strong>Model assistant</strong> below the editor.</p>}
     <ol className="welcome-steps">
       <li><strong>Create or open a model</strong><span>Name a new model above and press Create model, or pick one from Your models.</span></li>
       <li><strong>Build with blocks</strong><span>Drag blocks from the palette onto dashed empty slots, or select a slot and click a block.</span></li>

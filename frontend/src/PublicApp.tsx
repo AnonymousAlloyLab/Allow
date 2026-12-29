@@ -1,4 +1,5 @@
 import {useEffect,useRef,useState} from 'react';
+import {AiSignOut} from './document/ai/AiSignOut';
 import {AllowApp} from './AllowApp';
 import {createSession,resumeSession,endSession,readToken,writeToken,EXPIRED_EVENT,type PublicSession} from './publicSession';
 interface Status {readonly phase:'checking'|'ready'|'active'|'expired'|'unavailable';readonly session:PublicSession|null;readonly message:string;readonly generation:number}
@@ -31,7 +32,7 @@ export function PublicApp() {
   }
   useEffect(publicInit.bind(null,resume),[]);
   useEffect(sessionLifetime.bind(null,status.session,status.phase,expire),[status.session,status.phase]);
-  return <><header className="public-session"><h1>Temporary workspace</h1><p className="public-explainer">Each workspace is private to its session and expires after 30 minutes. After expiry, access ends and the workspace is scheduled for deletion; cleanup may be delayed. Copy or export anything you want to keep.</p><p role="status">{status.message}</p>{status.phase==='unavailable'&&<button onClick={resume}>Retry workspace status</button>}{(status.phase==='ready'||status.phase==='expired')&&<button onClick={start}>Start temporary workspace</button>}{status.phase==='active'&&<><p className="public-expiry">Expires at <time dateTime={status.session?.expiresAt}>{localTime(status.session?.expiresAt)}</time></p><button onClick={end}>End workspace</button></>}</header>{status.session&&<AllowApp key={status.generation} token={status.session.token} anonymous online={status.phase==='active'}/>}</>;
+  return <><header className="public-session"><h1>Temporary workspace</h1><p className="public-explainer">Each workspace is private to its session and expires after 30 minutes. After expiry, access ends and the workspace is scheduled for deletion; cleanup may be delayed. Copy or export anything you want to keep.</p><p role="status">{status.message}</p>{status.phase==='unavailable'&&<button onClick={resume}>Retry workspace status</button>}{(status.phase==='ready'||status.phase==='expired')&&<button onClick={start}>Start temporary workspace</button>}{status.phase==='active'&&<><p className="public-expiry">Expires at <time dateTime={status.session?.expiresAt}>{localTime(status.session?.expiresAt)}</time></p><button onClick={end}>End workspace</button></>}{status.phase!=='active'&&status.phase!=='checking'&&<AiSignOut/>}</header>{status.session&&<AllowApp key={status.generation} token={status.session.token} anonymous online={status.phase==='active'}/>}</>;
 }
 /** Show an expiry instant in the viewer's local time, falling back to the server text. @param value ISO instant from the server. @returns Readable local time. */
 function localTime(value:string|undefined):string {const date=value?new Date(value):null;return date&&!Number.isNaN(date.getTime())?date.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}):value??'';}

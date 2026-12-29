@@ -73,6 +73,8 @@ class ProviderTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(str(request.url), ENDPOINT)
         self.assertEqual(request.method, 'POST')
         self.assertEqual(request.content, self.payload)
+        self.assertEqual(json.loads(request.content)['model'], 'gpt-6.2-sol')
+        self.assertEqual(json.loads(request.content)['prompt_cache_options'], {'mode': 'implicit', 'ttl': '30m'})
         self.assertEqual(request.headers['authorization'], 'Bearer synthetic-secret')
         self.assertIs(client.call_args.kwargs['trust_env'], False)
         self.assertIs(client.call_args.kwargs['follow_redirects'], False)
@@ -87,9 +89,14 @@ class ProviderTests(unittest.IsolatedAsyncioTestCase):
         """Deny tools, remote media input, bad model and excess request bytes."""
         provider = self.provider()
         data = json.loads(self.payload)
-        values = [{**data, 'tools': []}, {**data, 'model': 'other'},
+        values = [{**data, 'tools': []}, {**data, 'model': 'other'}, {**data, 'model': 'gpt-6.1-sol'},
+                  {**data, 'prompt_cache_options': {'ttl': '12h'}},
+                  {**data, 'prompt_cache_options': {'mode': 'implicit', 'ttl': '30m', 'prewarm': True}},
+                  {**data, 'prompt_cache_options': None},
+                  {**data, 'prompt_cache_retention': '24h'},
                   {**data, 'store': True}, {**data, 'input': [{'type': 'input_image'}]},
                   {**data, 'max_output_tokens': True}]
+        values.append({k: v for k, v in data.items() if k != 'prompt_cache_options'})
         for value in values:
             with self.assertRaises(ProviderFailure):
                 await provider.generate(json.dumps(value).encode(), 1)
@@ -99,7 +106,7 @@ class ProviderTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_bad_identity_status_and_tier(self):
         """Refuse unknown aliases, processing status or premium tier."""
-        for changes in ({'model': 'gpt-6.1-sol-other'}, {'status': 'incomplete'},
+        for changes in ({'model': 'gpt-6.1-sol'}, {'model': 'gpt-6.2-sol-other'}, {'status': 'incomplete'},
                         {'service_tier': 'priority'}, {'service_tier': None},
                         {'error': {'message': 'private'}}):
             self.calls.clear()

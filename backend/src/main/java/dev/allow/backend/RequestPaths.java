@@ -29,6 +29,7 @@ final class RequestPaths {
     static boolean publicRead(String method, String path) {
         if (!canonical(path) || !("GET".equals(method) || "HEAD".equals(method))) return false;
         return path.equals("/") || path.equals("/index.html")
+                || path.equals("/activate-ai") || path.equals("/activate-ai.js")
                 || path.matches("/assets/[A-Za-z0-9_-]+\\.(js|css|svg|png|ico|woff|woff2)");
     }
 }

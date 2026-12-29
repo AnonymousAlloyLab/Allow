@@ -11,7 +11,7 @@ from typing import Any
 import httpx
 
 ENDPOINT = 'https://api.openai.com/v1/responses'
-MODEL = 'gpt-6.1-sol'
+from .wire import MODEL
 
 
 class ProviderFailure(Exception):
@@ -65,9 +65,10 @@ def _validate_payload(payload: bytes) -> None:
         raise ProviderFailure('PROVIDER_REQUEST_INVALID')
     data = _decode(payload)
     allowed = {'model', 'input', 'store', 'stream', 'service_tier', 'reasoning',
-               'max_output_tokens', 'text', 'instructions'}
+               'max_output_tokens', 'text', 'instructions', 'prompt_cache_options'}
     expected = {'model': MODEL, 'store': False, 'stream': False,
-                'service_tier': 'default', 'reasoning': {'effort': 'low'}}
+                'service_tier': 'default', 'reasoning': {'effort': 'low'},
+                'prompt_cache_options': {'mode': 'implicit', 'ttl': '30m'}}
     if set(data) - allowed or any(data.get(k) != v for k, v in expected.items()):
         raise ProviderFailure('PROVIDER_REQUEST_INVALID')
     limit = data.get('max_output_tokens')

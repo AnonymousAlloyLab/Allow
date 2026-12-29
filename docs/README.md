@@ -6,8 +6,10 @@
   shared-instance comparisons and local model-file predicate selection.
 - [Oracle parity](oracle-parity.md): bounded match/difference frames against an
   uploaded reference predicate, with automatic freshness checks.
-- [AI system integration](ai-system-integration.md): private assistant workflow,
-  explicit disclosure, verification and draft application.
+- [AI sign-in and local preview](ai-system-integration.md#sign-in-for-ai) covers
+  registration, daily limits, session expiry and operator setup.
+- [AI system integration](ai-system-integration.md) covers consent, independent
+  verification and applying a suggestion to a draft.
 - [AI access requests](ai-access-request.md): separate intake page, verified email,
   isolated reCAPTCHA and external provisioning requirements.
 - [AI LangGraph component](ai-langgraph.md): isolated component and live fixture evidence.

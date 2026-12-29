@@ -1,0 +1,17 @@
+{
+  "id": "allow-ai-accounts-v1",
+  "amends": "ai-workspace-tokens.json",
+  "selection": "AI defaults to OFF. PRIVATE keeps launch authority. Enabled ANONYMOUS or LOCAL_WORKSPACES installations select either one-use workspace passes or AI accounts. Email intake grants neither. Keep the provider pin, global budget, job lifetime, verification and explicit draft application rules.",
+  "configuration": "allow.ai.accounts-config names an external private file containing directory, question, answers and a positive integer dailyLimit. Use a separate private account directory. Expose the question and limit to the workbench. Keep answers, password verifiers, cookie values, usage records and provider credentials outside deployment artifacts and logs.",
+  "account": {
+    "base": "/api/ai/v1/account",
+    "get": "A live workspace bearer can read account availability and its browser session status. A signed-out reply contains no account identity.",
+    "register": "POST /register with username, password and answer. Require a fresh case-insensitive username and a configured answer after trimming and case normalization. Save a salted password verifier. Issue a fresh session on success.",
+    "login": "POST /login with username and password. Require a known username and matching password. Issue a fresh session on success. Limit login and registration attempts.",
+    "logout": "POST /logout with an empty JSON object. Revoke the presented session, expire its cookie and leave the workspace and other sessions intact.",
+    "transport": "All account writes require exact same-origin JSON. Only GET /session (one signedIn boolean) and POST /logout can operate without a workspace bearer, so users can sign out after workspace expiry. Use an opaque 12-hour HttpOnly SameSite=Strict cookie, Secure and host-only in the public HTTPS profile. Only the direct IPv4 loopback profile uses a local development cookie. Server restarts invalidate sessions and retain account usage."
+  },
+  "authority": "A login grants no workspace authority. Account AI requires both an independently live workspace and a live login. Each job stays bound to its original workspace and exact session. A new login to the same account cannot reopen that job. Revocation, expiry or workspace retirement denies subsequent use.",
+  "usage": "Share one persistent daily count per account across all sessions and workspaces. Preview is free. Reserve one send atomically on the first exact consent for a live attempt before dispatch. Match the current binding, attempt, payload hash and terms. Replays cannot reserve again. Failed and interrupted sends still count. One repair may proceed with new consent and a new reservation. Reject exhausted quota and backwards UTC days. Reset usage at the next UTC day.",
+  "verification": "formal/Allow/AiAccounts.lean extends the abstract consent model in AiSystemIntegration.lean. tests/formal/AiAccounts.lean checks theorem signatures, allowed axioms and examples. The model assumes trusted server lookups, fresh identifiers, credential predicates, a UTC clock and serialized durable transitions. These proofs do not establish runtime refinement, storage durability or transport security."
+}

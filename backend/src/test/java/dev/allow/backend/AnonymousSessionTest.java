@@ -146,6 +146,30 @@ class AnonymousSessionTest {
         } finally { sessions.close(); }
     }
 
+    /** A live validator cannot block account actions, which acquire no document worker.
+     * @throws Exception fixture setup failure
+     */
+    @Test
+    void accountActionsDoNotContendWithValidation() throws Exception {
+        Fixture fixture = new Fixture();
+        AnonymousSessions sessions = fixture.sessions();
+        try {
+            String token = sessions.create().get("token").toString();
+            PublicWorkspace workspace = sessions.resolve("Bearer " + token);
+            PublicAccess access = new PublicAccess(new AccessMode("ANONYMOUS"), sessions, fixture.jobs);
+            assertTrue(workspace.enter(true, fixture.jobs));
+            for (String action : List.of("login", "register", "logout")) {
+                var request = new MockHttpServletRequest("POST", "/api/ai/v1/account/" + action);
+                request.addHeader("Authorization", "Bearer " + token);
+                var response = new MockHttpServletResponse();
+                assertTrue(access.handle(request, response, new ExpiringChain(fixture.clock, workspace.deadline() - 1)));
+                assertEquals(200, response.getStatus());
+                assertFalse(workspace.enter(true, fixture.jobs));
+            }
+            workspace.leave(true);
+        } finally { sessions.close(); }
+    }
+
     /** A controller's staged model cannot escape after its request crosses expiry.
      * @throws Exception fixture setup failure
      */

@@ -54,7 +54,7 @@ class BuildIdentityTest {
             assertNotNull(input);
             reference = input.readAllBytes();
         }
-        assertTrue(new String(reference, StandardCharsets.UTF_8).contains("8770cb4b5f7133bad78058d9bc214f0ca36130d0"));
+        assertTrue(new String(reference, StandardCharsets.UTF_8).contains("e618529d7105c8bc0af148062a0972f0f46931e6"));
         Path target = fixture();
         String initial = BuildIdentity.read(target);
         Files.write(target.resolve("classes/profiles/acgn-reference.json"), reference);

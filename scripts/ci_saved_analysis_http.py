@@ -36,13 +36,13 @@ def run(command, root, **kwargs):
                    timeout=1800, env=environment, **kwargs)
 
 
-def provision(root, args):
+def provision(root, args, backend_build=None):
     """Copy inputs, authenticate the old release, and provision private dependencies."""
     for name in ('retrieval', 'config', 'db', 'scripts'):
         shutil.copytree(ROOT / name, root / name, ignore=shutil.ignore_patterns('__pycache__', '*.pyc'))
+    build = ROOT / 'backend/target' if backend_build is None else backend_build
     for name in ('classes', 'dependency', 'solver'):
-        target = Path('backend/target') / name
-        shutil.copytree(ROOT / target, root / target)
+        shutil.copytree(build / name, root / 'backend/target' / name)
     release = ROOT / RELEASE
     if hashlib.sha256(release.read_bytes()).hexdigest() != RELEASE_SHA256:
         raise RuntimeError('Historical release digest mismatch')

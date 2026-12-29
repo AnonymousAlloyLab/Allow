@@ -1,6 +1,8 @@
 import {useState} from 'react';
 import {DocumentWorkbench} from './DocumentWorkbench';
 import {CorpusPanel} from './CorpusPanel';
+import {AccountContext,useAccount} from './document/ai/account';
+import {AccountControls} from './document/ai/AccountControls';
 type View='editor'|'library';
 
 /** Keep the editor mounted while switching to the private predicate library.
@@ -9,6 +11,7 @@ type View='editor'|'library';
  */
 export function AllowApp(props:{token:string;anonymous?:boolean;online?:boolean}) {
   const [view,setView]=useState<View>('editor'),library=!props.anonymous;
+  const account=useAccount(props.anonymous?props.token:undefined);
   return <div className="allow-app">
     <header className="app-bar">
       <a className="app-brand" href="#editor" onClick={showEditor.bind(null,setView)}><span className="app-mark" aria-hidden="true">A</span><span><strong>Allow</strong><small>Alloy modeling workbench</small></span></a>
@@ -18,10 +21,12 @@ export function AllowApp(props:{token:string;anonymous?:boolean;online?:boolean}
       </nav>
       <div className="app-meta">
         <span className="app-session">{props.anonymous?'Temporary workspace':'Private local session'}</span>
-        <a className="app-link" href="/request-ai-access" target="_blank" rel="noopener noreferrer" title="Opens in a new tab so this session and any unsaved draft stay open">Request AI access ↗</a>
+        <AccountControls {...account}/>
       </div>
     </header>
-    <div id="editor" hidden={view!=='editor'}><DocumentWorkbench token={props.token} online={props.online??true}/></div>
+    <AccountContext.Provider value={account.busy?'checking':account.status}>
+      <div id="editor" hidden={view!=='editor'}><DocumentWorkbench token={props.token} online={props.online??true}/></div>
+    </AccountContext.Provider>
     {library&&<aside id="predicate-library" className="allow-library" aria-label="Private predicate retrieval" hidden={view!=='library'}>
       <CorpusPanel token={props.token}/>
     </aside>}

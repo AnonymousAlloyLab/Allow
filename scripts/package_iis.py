@@ -13,6 +13,8 @@ ROOT = Path(__file__).resolve().parents[1]
 FORBIDDEN = {'.runtime', '.git', '__pycache__', 'node_modules', 'retrieval-venv',
              'checkpoints', 'dataset', 'datasets', 'browser-state', '.env'}
 FIXED = (
+    'scripts/issue_ai_tokens.py', 'spec/ai-workspace-tokens.json', 'formal/Allow/AiWorkspaceTokens.lean',
+    'spec/ai-accounts.json', 'formal/Allow/AiAccounts.lean',
     'spec/ai-access-request.json', 'formal/Allow/AiAccessRequest.lean',
     'docs/ai-access-request.md', 'gates/ai-access-request-v1/formal-report.json',
     'gates/ai-access-request-v1/council-disposition.json',
@@ -259,10 +261,11 @@ def write_member(archive, name, source):
 def build(root, target, frontend, output):
     """Write a new archive atomically with deterministic names and a bound manifest."""
     members = collect(root, target, frontend)
-    manifest = {'schema': 1, 'id': 'allow-iis-linux-access-request-candidate-v7',
-                'scope': 'Private-transfer PRIVATE/ANONYMOUS deployment candidate with private opt-in AI OFF by default; native Windows/WSL/IIS and public exposure acceptance OPEN',
+    manifest = {'schema': 1, 'id': 'allow-iis-linux-ai-accounts-candidate-v9',
+                'scope': 'Private-transfer PRIVATE/ANONYMOUS deployment candidate. Operators can enable AI for temporary workspaces through accounts or one-use passes. Native Windows/WSL/IIS and public exposure acceptance remain OPEN.',
                 'access_modes': ['PRIVATE', 'ANONYMOUS'], 'ai_default': 'OFF',
-                'ai_remote_requires_private_opt_in': True, 'native_target_acceptance': 'OPEN',
+                'ai_requires_operator_opt_in': True, 'anonymous_ai_access_methods': ['WORKSPACE_PASS', 'ACCOUNT'],
+                'native_target_acceptance': 'OPEN',
                 'files': {name: hash_file(source) for name, source in sorted(members.items())}}
     raw = (json.dumps(manifest, indent=2, sort_keys=True) + '\n').encode()
     output = Path(os.path.abspath(output))

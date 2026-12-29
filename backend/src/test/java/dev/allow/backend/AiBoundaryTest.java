@@ -79,14 +79,77 @@ class AiBoundaryTest {
     @Test
     void exactConsentAndRepairRequireDistinctPayload() throws IOException {
         AiJob job = new AiJob(new AiRequest(JsonWire.encode(create())), "launch");
-        job.preview(preview(job, 1, "{\"attempt\":1}"));
-        ObjectNode consent = disclosure(job, 1, "{\"attempt\":1}");
+        job.preview(preview(job, 1, "{\"model\":\"gpt-6.2-sol\",\"attempt\":1}"));
+        ObjectNode consent = disclosure(job, 1, "{\"model\":\"gpt-6.2-sol\",\"attempt\":1}");
         job.consent(consent, "terms");
         job.consent(consent, "terms");
-        job.preview(preview(job, 2, "{\"attempt\":2}"));
+        job.preview(preview(job, 2, "{\"model\":\"gpt-6.2-sol\",\"attempt\":2}"));
         assertThrows(AiFailure.class, new Consent(job, consent));
         assertEquals("AWAITING_DISCLOSURE", job.view("terms").path("status").asText());
         assertNull(job.view("terms").path("proposal").textValue());
+    }
+
+    /** Quota applies to the first valid consent, never to preview, stale attempts or retries.
+     * @throws IOException fixture request encoding failure
+     */
+    @Test
+    void onlyFreshExactConsentReservesASend() throws IOException {
+        AiLogin login = mock(AiLogin.class);
+        AiJob job = new AiJob(new AiRequest(JsonWire.encode(create())), "launch", 60000, login);
+        assertTrue(job.ownedBy(login));
+        assertFalse(job.ownedBy(null));
+        assertFalse(job.ownedBy(mock(AiLogin.class)));
+        String first = "{\"model\":\"gpt-6.2-sol\",\"attempt\":1}";
+        job.preview(preview(job, 1, first));
+        ObjectNode consent = disclosure(job, 1, first);
+        assertThrows(AiFailure.class, new Consent(job, consent.deepCopy().put("payloadHash", "wrong")));
+        verify(login, never()).reserve();
+        job.consent(consent, "terms");
+        job.consent(consent, "terms");
+        String second = "{\"model\":\"gpt-6.2-sol\",\"attempt\":2}";
+        job.preview(preview(job, 2, second));
+        assertThrows(AiFailure.class, new Consent(job, consent));
+        verify(login, times(1)).reserve();
+        ObjectNode repair = disclosure(job, 2, second);
+        job.consent(repair, "terms");
+        job.consent(repair, "terms");
+        verify(login, times(2)).reserve();
+    }
+
+    /** An ambiguous quota commit ends the job without allowing a duplicate reservation.
+     * @throws IOException fixture request encoding failure
+     */
+    @Test
+    void uncertainReservationCannotBeRetried() throws IOException {
+        AiLogin login = mock(AiLogin.class);
+        AiJob job = new AiJob(new AiRequest(JsonWire.encode(create())), "launch", 60000, login);
+        String payload = "{\"model\":\"gpt-6.2-sol\",\"attempt\":1}";
+        job.preview(preview(job, 1, payload));
+        Consent consent = new Consent(job, disclosure(job, 1, payload));
+        doThrow(new AiFailure("UNAVAILABLE")).when(login).reserve();
+        assertThrows(AiFailure.class, consent);
+        assertTrue(job.stopped());
+        assertThrows(AiFailure.class, consent);
+        verify(login, times(1)).reserve();
+    }
+
+    /** Previous-model previews cannot establish consent for the current provider identity.
+     * @throws IOException fixture serialization failure
+     */
+    @Test
+    void previousModelCannotEstablishConsent() throws IOException {
+        AiJob job = new AiJob(new AiRequest(JsonWire.encode(create())), "launch");
+        ObjectNode old = preview(job, 1, "{\"model\":\"gpt-6.1-sol\"}");
+        old.put("model", "gpt-6.1-sol");
+        assertThrows(AiFailure.class, new Preview(job, old));
+        for (String payload : new String[] {"{}", "{\"model\":\"gpt-6.1-sol\"}",
+                "{\"model\":\"gpt-6.2-sol\",\"model\":\"gpt-6.2-sol\"}",
+                "{\"model\":\"gpt-6.2-sol\"} {}"}) {
+            assertThrows(AiFailure.class, new Preview(job, preview(job, 1, payload)));
+        }
+        assertThrows(AiFailure.class, new Consent(job, disclosure(job, 1, old.path("payload").asText())));
+        assertEquals("gpt-6.2-sol", config("OFF", new AccessMode("PRIVATE")).view().path("model").asText());
+        assertTrue(config("OFF", new AccessMode("PRIVATE")).binding().endsWith(":gpt-6.2-sol"));
     }
 
     /** Receipts are exact, idempotent and short, with no accepted-state mutation.
@@ -122,7 +185,7 @@ class AiBoundaryTest {
         assertTrue(view.path("proposal").isNull());
         assertThrows(AiFailure.class, expired::request);
         AiJob cancelled = new AiJob(new AiRequest(JsonWire.encode(create())), "launch");
-        cancelled.preview(preview(cancelled, 1, "{\"attempt\":1}"));
+        cancelled.preview(preview(cancelled, 1, "{\"model\":\"gpt-6.2-sol\",\"attempt\":1}"));
         cancelled.stop("CANCELLED");
         assertTrue(cancelled.view("terms").path("payload").isNull());
         cancelled.drained();
@@ -191,7 +254,7 @@ class AiBoundaryTest {
      */
     private ObjectNode preview(AiJob job, int attempt, String payload) {
         return JsonNodeFactory.instance.objectNode().put("binding", job.binding()).put("attempt", attempt).put("payload", payload)
-                .put("payloadHash", Hashes.text(payload)).put("model", "gpt-6.1-sol");
+                .put("payloadHash", Hashes.text(payload)).put("model", AiConfiguration.model());
     }
 
     /** Builds exact user approval for a prepared payload.
@@ -254,6 +317,16 @@ class AiBoundaryTest {
         /** Attempts admission. */
         @Override
         public void execute() { new AiRequest(bytes); }
+    }
+
+    /** Names a prepared preview admission operation.
+     * @param job receiving job
+     * @param value prepared frame
+     */
+    private record Preview(AiJob job, ObjectNode value) implements Executable {
+        /** Attempts preview admission. */
+        @Override
+        public void execute() { job.preview(value); }
     }
 
     /** Names a stale consent operation.

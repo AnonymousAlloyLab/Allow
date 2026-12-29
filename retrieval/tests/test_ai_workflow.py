@@ -73,7 +73,7 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((result.status, result.attempts), ('REVIEW_READY', 1))
         self.assertEqual(len(journal.claims), 1)
         payload = json.loads(provider.calls[0])
-        self.assertEqual((payload['model'], payload['store'], payload['stream']), ('gpt-6.1-sol', False, False))
+        self.assertEqual((payload['model'], payload['store'], payload['stream']), ('gpt-6.2-sol', False, False))
         self.assertNotIn('tools', payload)
 
     async def test_invalid_then_valid_fresh_consent(self):
@@ -84,6 +84,12 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
         result, provider, _ = await self.execute([answer('sig Person {'), answer()], consent=consent)
         self.assertEqual((result.status, result.attempts), ('REVIEW_READY', 2))
         self.assertEqual([p.attempt for p in approvals], [1, 2])
+        self.assertEqual([p.model for p in approvals], ['gpt-6.2-sol'] * 2)
+        for raw in provider.calls:
+            payload = json.loads(raw)
+            self.assertEqual(payload['model'], 'gpt-6.2-sol')
+            self.assertEqual(payload['service_tier'], 'default')
+            self.assertEqual(payload['prompt_cache_options'], {'mode': 'implicit', 'ttl': '30m'})
         self.assertNotEqual(approvals[0].payload_hash, approvals[1].payload_hash)
         self.assertNotIn('sig Person {"', provider.calls[1].decode())
 
@@ -107,6 +113,12 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((result.status, result.code, len(provider.calls)), ('FAILED', 'UNAVAILABLE', 1))
         self.assertEqual(journal.finishes[-1][-1], 'OUTCOME_UNKNOWN')
         self.assertNotIn('sensitive', repr(result))
+
+    async def test_identity_denial_never_falls_back_or_repairs(self):
+        result, provider, _ = await self.execute([ProviderFailure('PROVIDER_ENVELOPE_INVALID'), answer()])
+        self.assertEqual((result.status, result.code, len(provider.calls)),
+                         ('FAILED', 'PROVIDER_ENVELOPE_INVALID', 1))
+        self.assertEqual(json.loads(provider.calls[0])['model'], 'gpt-6.2-sol')
 
     async def test_consent_denial_zero_calls(self):
         result, provider, journal = await self.execute([answer()], consent=denied)

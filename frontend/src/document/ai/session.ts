@@ -25,8 +25,20 @@ export class AssistantSession {
   connect(controller:Controller,online:boolean):void {this.controller=controller;this.online=online;}
   /** Publish bounded assistant state only while mounted. @param changes Partial new state. @returns Nothing. */
   private publish(changes:Partial<AssistantState>):void {if(changes.job&&['EXPIRED','CANCELLED','FAILED','APPLIED'].includes(changes.job.status)) changes={...changes,job:{...changes.job,payload:null,payloadHash:null,proposal:null,beforeSource:null},snapshot:null,busy:false};this.view={...this.view,...changes};if(!this.disposed) this.notify(this.view);}
-  /** Discover private assistance quietly when it is unavailable publicly. @returns Completion. */
-  async initialize():Promise<void> {try {if(this.online) this.publish({config:checks.config(await call(this.controller.token,'/config',undefined,this.request.signal))});} catch {this.publish({config:null});}}
+  /** Forget prior AI authority while preserving a deliberate, local-only undo. @returns Nothing. */
+  reset():void {
+    this.generation++;this.clearTimer();this.request.abort();this.request=new AbortController();
+    this.publish({...INITIAL,undo:this.view.undo});
+  }
+  /** Discover assistance without reviving a retired account. @returns Completion. */
+  async initialize():Promise<void> {
+    const {signal}=this.request;
+    if(!this.online||this.disposed) return;
+    try {
+      const config=checks.config(await call(this.controller.token,'/config',undefined,signal));
+      if(!signal.aborted) this.publish({config});
+    } catch {if(!signal.aborted) this.publish({config:null});}
+  }
   /** Cancel stale work and invalidate an undo after any observed draft change. @returns Nothing. */
   observe():void {
     const current=identity(this.controller.current.current.document),snapshot=this.view.snapshot;
@@ -42,7 +54,7 @@ export class AssistantSession {
       const body:Create={requestId:crypto.randomUUID(),documentId:accepted.documentId,baseRevision:snapshot.document.baseRevision,draftId:snapshot.document.draftId,draftEpoch:snapshot.document.epoch,contentGeneration:snapshot.document.contentGeneration,artifactId:accepted.artifact.artifactId,sourceHash:accepted.artifact.sourceHash,candidate:snapshot.candidate,intent,kind};
       this.publish({busy:true,snapshot,job:null,notice:'Preparing anonymous payload. Nothing has been sent to the provider.'});
       const job=checks.job(await call(this.controller.token,'/jobs',body,this.request.signal));
-      if(generation===this.generation&&this.current(snapshot)) {this.publish({job,busy:false});this.schedule();} else {await this.cancelJob(job);if(generation===this.generation) this.publish({busy:false,snapshot:null,notice:'Draft changed while preparing. Prepare again.'});}
+      if(generation===this.generation&&this.current(snapshot)) {this.publish({job,busy:false,notice:''});this.schedule();} else {await this.cancelJob(job);if(generation===this.generation) this.publish({busy:false,snapshot:null,notice:'Draft changed while preparing. Prepare again.'});}
     } catch {if(generation===this.generation) this.publish({busy:false,notice:'Could not prepare assistant request. The draft is unchanged.'});}
   }
   /** Check a captured snapshot immediately before every action. @param snapshot Frozen draft. @returns Whether still current and live. */
@@ -50,9 +62,14 @@ export class AssistantSession {
   /** Explicitly consent to exactly the currently previewed attempt. @returns Completion. */
   async send():Promise<void> {
     const {job,snapshot}=this.view;if(!job||!snapshot||!this.current(snapshot)||this.view.busy||job.status!=='AWAITING_DISCLOSURE') return;
-    const generation=this.generation;this.publish({busy:true,notice:'Checking the exact preview before disclosure.'});
-    try {if(!job.payload||await digest(job.payload)!==job.payloadHash||!this.current(snapshot)||Date.now()>=Date.parse(job.expiresAt)) throw new Error('Stale');const next=checks.job(await call(this.controller.token,route(job.id,'/disclosure'),{binding:job.binding,attempt:job.attempt,payloadHash:job.payloadHash,termsVersion:job.termsVersion},this.request.signal));if(generation===this.generation) {if(this.current(snapshot)) this.publish({job:next,busy:false});this.schedule();}}
-    catch {if(generation===this.generation) {this.publish({busy:false,notice:'Disclosure outcome unavailable. Refresh status; do not create another request.'});this.schedule();}}
+    const generation=++this.generation;this.clearTimer();this.publish({busy:true,notice:'Checking the exact preview before disclosure.'});
+    try {if(!job.payload||await digest(job.payload)!==job.payloadHash||!this.current(snapshot)||Date.now()>=Date.parse(job.expiresAt)) throw new Error('Stale');const next=checks.job(await call(this.controller.token,route(job.id,'/disclosure'),{binding:job.binding,attempt:job.attempt,payloadHash:job.payloadHash,termsVersion:job.termsVersion},this.request.signal));if(generation===this.generation) {if(this.current(snapshot)) this.publish({job:next,busy:false,notice:''});this.schedule();}}
+    catch(error) {
+      if(generation!==this.generation) return;
+      const denied=error instanceof Error&&error.message==='DAILY_LIMIT';
+      this.publish({busy:false,notice:denied?'Daily AI limit reached. Sends reset at midnight UTC.':'Disclosure outcome unavailable. Refresh status; do not create another request.'});
+      this.schedule();
+    }
   }
   /** Schedule a bounded non-dispatching status read. @returns Nothing. */
   private schedule():void {
@@ -69,7 +86,7 @@ export class AssistantSession {
     const {job,snapshot}=this.view,generation=this.generation;if(!job||!snapshot) return;
     if(Date.now()>=Date.parse(job.expiresAt)) {this.expire();return;}
     if(!this.current(snapshot)) {this.observe();return;}
-    try {const next=checks.job(await call(this.controller.token,route(job.id),undefined,this.request.signal));if(next.id!==job.id||next.binding!==job.binding) throw new Error('Invalid');if(this.current(snapshot)&&this.view.job?.id===job.id) this.publish({job:next,busy:false});}
+    try {const next=checks.job(await call(this.controller.token,route(job.id),undefined,this.request.signal));if(next.id!==job.id||next.binding!==job.binding) throw new Error('Invalid');if(generation===this.generation&&this.current(snapshot)&&this.view.job?.id===job.id) this.publish({job:next,busy:false,notice:next.status===job.status&&next.attempt===job.attempt?this.view.notice:''});}
     catch {if(generation===this.generation) this.publish({busy:false,notice:'Assistant status unavailable. Cancellation remains available.'});}
     if(generation===this.generation) this.schedule();
   }

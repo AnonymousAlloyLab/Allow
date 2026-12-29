@@ -76,7 +76,7 @@ final class AnonymousSessions {
         this.clock = clock;
         enrollment = new PublicBudget(4, 1.0 / 60, clock);
         if (!mode.anonymous()) return;
-        if (!policy.origin(0).startsWith("https://") || WarmRuntime.enabled()) {
+        if ((!mode.localWorkspaces() && !policy.origin(0).startsWith("https://")) || WarmRuntime.enabled()) {
             throw new IOException("Public profile requires HTTPS deployment and fresh workers");
         }
         runtime.requireReady();
@@ -211,6 +211,13 @@ final class AnonymousSessions {
                 if (purge(workspace) && jobs.forgetOwner(workspace.owner())) release(workspace);
             }
         } finally { cleanup.release(); }
+    }
+
+    /** Drains an explicitly signed-out login across the bounded workspace registry.
+     * @param login revoked identity
+     */
+    void revokeAi(AiLogin login) {
+        if (login != null) for (PublicWorkspace workspace : snapshot()) workspace.revokeAi(login);
     }
 
     /** Takes a bounded snapshot without holding the enrollment lock across SQL.
